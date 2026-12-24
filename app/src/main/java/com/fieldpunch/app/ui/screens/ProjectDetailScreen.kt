@@ -1,8 +1,11 @@
 package com.fieldpunch.app.ui.screens
 
 import android.content.Intent
+import android.graphics.BitmapFactory
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -14,30 +17,38 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.IosShare
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
-import androidx.compose.material3.Button
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,6 +57,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -55,23 +69,24 @@ import com.fieldpunch.app.data.model.PunchStatus
 import com.fieldpunch.app.export.ExportKind
 import com.fieldpunch.app.export.pdf.PdfExportOptions
 import com.fieldpunch.app.ui.Formatters
+import com.fieldpunch.app.ui.PunchGroupBy
 import kotlinx.coroutines.launch
+import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ProjectDetailScreen(
     viewModel: ProjectDetailViewModel,
     onBack: () -> Unit,
-    onEditProject: () -> Unit,
+    onOpenSettings: () -> Unit,
     onAddItem: () -> Unit,
     onOpenItem: (Long) -> Unit,
-    onOpenWalkPhotos: () -> Unit,
-    onStartWalk: () -> Unit,
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var showExport by remember { mutableStateOf(false) }
+    var showFilters by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<PunchItemEntity?>(null) }
     var saveMessage by remember { mutableStateOf<String?>(null) }
 
@@ -94,11 +109,11 @@ fun ProjectDetailScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = onEditProject) {
-                        Icon(Icons.Default.Edit, contentDescription = "Edit project")
+                    IconButton(onClick = onOpenSettings) {
+                        Icon(Icons.Default.Settings, contentDescription = "Project settings")
                     }
                     IconButton(onClick = { showExport = true }) {
-                        Icon(Icons.Default.IosShare, contentDescription = "Export")
+                        Icon(Icons.Default.IosShare, contentDescription = "Share / Export")
                     }
                 },
             )
@@ -109,52 +124,79 @@ fun ProjectDetailScreen(
             }
         },
     ) { padding ->
-        LazyColumn(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            item {
-                ui.project?.let { project ->
-                    Text(project.siteAddress.ifBlank { "No site address" }, style = MaterialTheme.typography.bodyMedium)
+            Surface(tonalElevation = 2.dp, modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
                     Text(
-                        listOfNotNull(
-                            project.clientName.takeIf { it.isNotBlank() },
-                            project.projectCode.takeIf { it.isNotBlank() },
-                        ).joinToString("  ·  ").ifBlank { "No client or project code" },
-                        style = MaterialTheme.typography.bodySmall,
+                        "Draft ${ui.counts.draft}   Open ${ui.counts.open}   In Progress ${ui.counts.inProgress}   Closed ${ui.counts.closed}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
                     )
                     Spacer(Modifier.height(8.dp))
-                    Text("Draft ${ui.counts.draft}  ·  Open ${ui.counts.open}  ·  In Progress ${ui.counts.inProgress}")
-                    Text("Partial ${ui.counts.partiallyCompleted}  ·  Closed ${ui.counts.closed}")
-                    LinearProgressIndicator(progress = { ui.counts.completionFraction }, modifier = Modifier.fillMaxWidth())
-                    Spacer(Modifier.height(12.dp))
-                    Button(onClick = onStartWalk, modifier = Modifier.fillMaxWidth()) {
-                        Text("Quick Photo Walk")
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    Button(onClick = onOpenWalkPhotos, modifier = Modifier.fillMaxWidth()) {
-                        val walkCount = ui.photos.count { it.isWalkPhoto && it.punchItemId == null }
-                        Text("Walk Photos ($walkCount)")
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    Button(onClick = { showExport = true }, modifier = Modifier.fillMaxWidth()) {
-                        Text("Export PDF or CSV")
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(
+                            value = ui.filters.query,
+                            onValueChange = viewModel::setQuery,
+                            label = { Text("Search") },
+                            modifier = Modifier.weight(1f),
+                            singleLine = true,
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        IconButton(onClick = { showFilters = true }) {
+                            BadgedBox(badge = {
+                                if (ui.filters.hasActiveFilters) Badge()
+                            }) {
+                                Icon(Icons.Default.FilterList, contentDescription = "Filter and group")
+                            }
+                        }
                     }
                 }
             }
-            item {
-                OutlinedTextField(
-                    value = ui.filters.query,
-                    onValueChange = viewModel::setQuery,
-                    label = { Text("Search punch items") },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                )
+            HorizontalDivider()
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.surface),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                if (ui.items.isEmpty()) {
+                    item { Text("No punch items match the current filters.") }
+                }
+                ui.groups.forEach { group ->
+                    group.header?.let { header ->
+                        item(key = "header-$header") {
+                            Text(header, style = MaterialTheme.typography.titleSmall)
+                        }
+                    }
+                    items(group.items, key = { "${group.header.orEmpty()}-${it.id}" }) { item ->
+                        val photoCount = ui.photos.count { it.punchItemId == item.id && it.updateId == null }
+                        PunchItemCard(
+                            item = item,
+                            photoCount = photoCount,
+                            leadPhoto = viewModel.leadPhotoFile(item.id, ui.photos),
+                            onOpen = { onOpenItem(item.id) },
+                            onCycleStatus = { viewModel.cycleStatus(item.id) },
+                            onDelete = { pendingDelete = item },
+                        )
+                    }
+                }
             }
-            item {
+        }
+    }
+
+    if (showFilters) {
+        ModalBottomSheet(
+            onDismissRequest = { showFilters = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        ) {
+            Column(Modifier.padding(16.dp)) {
+                Text("Filter & Group By", style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(12.dp))
                 Text("Status", style = MaterialTheme.typography.labelLarge)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(selected = ui.filters.status == null, onClick = { viewModel.setStatus(null) }, label = { Text("All") })
@@ -166,8 +208,7 @@ fun ProjectDetailScreen(
                         )
                     }
                 }
-            }
-            item {
+                Spacer(Modifier.height(12.dp))
                 Text("Trade", style = MaterialTheme.typography.labelLarge)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(selected = ui.filters.trade == null, onClick = { viewModel.setTrade(null) }, label = { Text("All trades") })
@@ -179,8 +220,7 @@ fun ProjectDetailScreen(
                         )
                     }
                 }
-            }
-            item {
+                Spacer(Modifier.height(12.dp))
                 Text("Priority", style = MaterialTheme.typography.labelLarge)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(selected = ui.filters.priority == null, onClick = { viewModel.setPriority(null) }, label = { Text("All") })
@@ -192,23 +232,18 @@ fun ProjectDetailScreen(
                         )
                     }
                 }
-            }
-            if (ui.items.isEmpty()) {
-                item {
-                    Text("No punch items match the current filters.")
-                    Spacer(Modifier.height(8.dp))
-                    Button(onClick = onAddItem) { Text("Add punch item") }
+                Spacer(Modifier.height(12.dp))
+                Text("Group by", style = MaterialTheme.typography.labelLarge)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PunchGroupBy.entries.forEach { group ->
+                        FilterChip(
+                            selected = ui.filters.groupBy == group,
+                            onClick = { viewModel.setGroupBy(group) },
+                            label = { Text(group.label) },
+                        )
+                    }
                 }
-            }
-            items(ui.items, key = { it.id }) { item ->
-                val photoCount = ui.photos.count { it.punchItemId == item.id }
-                PunchItemCard(
-                    item = item,
-                    photoCount = photoCount,
-                    onOpen = { onOpenItem(item.id) },
-                    onCycleStatus = { viewModel.cycleStatus(item.id) },
-                    onDelete = { pendingDelete = item },
-                )
+                Spacer(Modifier.height(24.dp))
             }
         }
     }
@@ -281,32 +316,45 @@ fun ProjectDetailScreen(
 private fun PunchItemCard(
     item: PunchItemEntity,
     photoCount: Int,
+    leadPhoto: File?,
     onOpen: () -> Unit,
     onCycleStatus: () -> Unit,
     onDelete: () -> Unit,
 ) {
+    val bitmap = remember(leadPhoto?.absolutePath, leadPhoto?.lastModified()) {
+        leadPhoto?.takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.absolutePath) }
+    }
     Card(onClick = onOpen, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("#${item.itemNumber}  ${item.title}", style = MaterialTheme.typography.titleMedium)
-                    Text("${item.trade}  ·  ${item.location.ifBlank { "No location" }}", style = MaterialTheme.typography.bodySmall)
-                    Text(
-                        "${PunchPriority.fromStorage(item.priority).label}  ·  ${item.assignee.ifBlank { "Unassigned" }}  ·  ${Formatters.epochDay(item.dueDateEpochDay)}",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                    Text(PunchStatus.fromStorage(item.status).label, style = MaterialTheme.typography.labelMedium)
-                    Text("$photoCount photos", style = MaterialTheme.typography.labelMedium)
-                }
-                IconButton(onClick = onDelete) {
-                    Icon(Icons.Default.Delete, contentDescription = "Delete item")
-                }
+        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (bitmap != null) {
+                Image(
+                    bitmap = bitmap.asImageBitmap(),
+                    contentDescription = "Lead photo",
+                    modifier = Modifier
+                        .size(64.dp)
+                        .clip(RoundedCornerShape(8.dp)),
+                    contentScale = ContentScale.Crop,
+                )
+                Spacer(Modifier.width(12.dp))
             }
-            Spacer(Modifier.height(8.dp))
-            AssistChip(
-                onClick = onCycleStatus,
-                label = { Text("Status: ${PunchStatus.fromStorage(item.status).label}  ·  tap to advance") },
-            )
+            Column(Modifier.weight(1f)) {
+                Text("#${item.itemNumber}  ${item.title}", style = MaterialTheme.typography.titleMedium)
+                Text("${item.trade}  ·  ${item.location.ifBlank { "No location" }}", style = MaterialTheme.typography.bodySmall)
+                Text(
+                    "${PunchPriority.fromStorage(item.priority).label}  ·  ${item.assignee.ifBlank { "Unassigned" }}  ·  ${Formatters.epochDay(item.dueDateEpochDay)}",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Text(PunchStatus.fromStorage(item.status).label, style = MaterialTheme.typography.labelMedium)
+                Text("$photoCount photos", style = MaterialTheme.typography.labelMedium)
+                Spacer(Modifier.height(8.dp))
+                AssistChip(
+                    onClick = onCycleStatus,
+                    label = { Text("Status: ${PunchStatus.fromStorage(item.status).label}  ·  tap to advance") },
+                )
+            }
+            IconButton(onClick = onDelete) {
+                Icon(Icons.Default.Delete, contentDescription = "Delete item")
+            }
         }
     }
 }

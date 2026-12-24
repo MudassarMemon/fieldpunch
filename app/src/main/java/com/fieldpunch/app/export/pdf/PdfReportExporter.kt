@@ -313,7 +313,7 @@ class PdfReportExporter(
         val boxWidth = (CONTENT_WIDTH - 18f) / 4f
         drawKpi(canvas, MARGIN, y, boxWidth, "Total", counts.total.toString(), Color.parseColor("#1F2933"))
         drawKpi(canvas, MARGIN + boxWidth + 6f, y, boxWidth, "Open / Draft", (counts.open + counts.draft).toString(), Color.parseColor("#B45309"))
-        drawKpi(canvas, MARGIN + (boxWidth + 6f) * 2, y, boxWidth, "Active", (counts.inProgress + counts.partiallyCompleted).toString(), Color.parseColor("#1D4ED8"))
+        drawKpi(canvas, MARGIN + (boxWidth + 6f) * 2, y, boxWidth, "Active", counts.inProgress.toString(), Color.parseColor("#1D4ED8"))
         drawKpi(canvas, MARGIN + (boxWidth + 6f) * 3, y, boxWidth, "Closed", counts.closed.toString(), Color.parseColor("#2F6B4F"))
         y += 58f
         canvas.drawLine(MARGIN, y, PAGE_WIDTH - MARGIN, y, rulePaint())
@@ -520,7 +520,6 @@ class PdfReportExporter(
         PunchStatus.DRAFT -> Color.parseColor("#6B7280")
         PunchStatus.OPEN -> Color.parseColor("#B45309")
         PunchStatus.IN_PROGRESS -> Color.parseColor("#1D4ED8")
-        PunchStatus.PARTIALLY_COMPLETED -> Color.parseColor("#7C3AED")
         PunchStatus.CLOSED -> Color.parseColor("#2F6B4F")
     }
 

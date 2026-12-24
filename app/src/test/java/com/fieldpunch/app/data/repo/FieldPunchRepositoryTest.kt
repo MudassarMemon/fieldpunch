@@ -170,11 +170,45 @@ class FieldPunchRepositoryTest {
         assertThat(after.first { it.subcontractorName == "Pacific Door" }.isCompleted).isTrue()
         assertThat(after.first { it.subcontractorName == "Pacific Door" }.completedAt).isEqualTo(50L)
         assertThat(after.first { it.subcontractorName == "Willamette Millwork" }.isCompleted).isFalse()
-        assertThat(repository.getItem(itemId)!!.status).isEqualTo(PunchStatus.PARTIALLY_COMPLETED.name)
+        assertThat(repository.getItem(itemId)!!.status).isEqualTo(PunchStatus.IN_PROGRESS.name)
         assertThat(FieldPunchRepository.partialCompletionLabel(after))
             .isEqualTo("1/2 subs done — Willamette Millwork still open")
         val history = repository.getUpdates(itemId)
         assertThat(history.any { it.kind == UpdateKind.SUB_CHECKOFF.name }).isTrue()
+        assertThat(history.any { it.body == "Status changed: Open → In Progress" }).isTrue()
+    }
+
+    @Test
+    fun editingExistingItemAppendsAutomaticAuditEntries() = runTest {
+        val projectId = repository.createProject("Audit job", "", "", "", "")
+        val itemId = repository.createItem(
+            projectId, "Original", "Lobby", "General", PunchPriority.MEDIUM, PunchStatus.OPEN, "", null, "n",
+            trades = listOf("General"),
+            subcontractors = listOf("Door Co"),
+        )
+        val existing = repository.getItem(itemId)!!
+        repository.updateItem(
+            existing.copy(
+                title = "Updated title",
+                location = "Roof",
+                priority = PunchPriority.HIGH.name,
+                status = PunchStatus.IN_PROGRESS.name,
+                dueDateEpochDay = 20_100,
+                notes = "changed",
+            ),
+            trades = listOf("General", "Electrical"),
+            subcontractors = listOf("Door Co", "ABC Plumbing"),
+        )
+        val bodies = repository.getUpdates(itemId).map { it.body }
+        assertThat(bodies).contains("Title updated")
+        assertThat(bodies).contains("Location updated")
+        assertThat(bodies).contains("Trades updated")
+        assertThat(bodies).contains("Subcontractors updated: added ABC Plumbing")
+        assertThat(bodies).contains("Priority updated")
+        assertThat(bodies).contains("Status changed: Open → In Progress")
+        assertThat(bodies).contains("Due date updated")
+        assertThat(PunchStatus.entries.map { it.name }).containsExactly("DRAFT", "OPEN", "IN_PROGRESS", "CLOSED").inOrder()
+        assertThat(PunchStatus.fromStorage("PARTIALLY_COMPLETED")).isEqualTo(PunchStatus.IN_PROGRESS)
     }
 
     @Test

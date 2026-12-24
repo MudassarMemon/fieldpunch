@@ -96,7 +96,7 @@ class CsvExporterTest {
         assertThat(records[1][2]).isEqualTo("Door \"A\" stuck")
         assertThat(records[1][3]).isEqualTo("Lobby, east")
         assertThat(records[1][4]).isEqualTo("Doors & Hardware; Carpentry")
-        assertThat(records[1][6]).isEqualTo("Partially Completed")
+        assertThat(records[1][6]).isEqualTo("In Progress")
         assertThat(records[1][7]).isEqualTo("Pacific Door [done]; Brightline [open]")
         assertThat(records[1][9]).isEqualTo("Check latch\nand closer")
         assertThat(records[1][10]).isEqualTo("2")
@@ -107,7 +107,7 @@ class CsvExporterTest {
 
     @Test
     fun exportIncludesDraftStatus() {
-        val project = ProjectEntity(1, "Drafts", "", "", "", "", 1, 1)
+        val project = ProjectEntity(id = 1, name = "Drafts", createdAt = 1, updatedAt = 1)
         val item = PunchItemEntity(
             id = 2,
             projectId = 1,

@@ -4,20 +4,20 @@ enum class PunchStatus(val label: String) {
     DRAFT("Draft"),
     OPEN("Open"),
     IN_PROGRESS("In Progress"),
-    PARTIALLY_COMPLETED("Partially Completed"),
     CLOSED("Closed");
 
     fun next(): PunchStatus = when (this) {
         DRAFT -> OPEN
         OPEN -> IN_PROGRESS
         IN_PROGRESS -> CLOSED
-        PARTIALLY_COMPLETED -> CLOSED
         CLOSED -> OPEN
     }
 
     companion object {
-        fun fromStorage(value: String): PunchStatus =
-            entries.firstOrNull { it.name == value } ?: OPEN
+        fun fromStorage(value: String): PunchStatus = when (value) {
+            "PARTIALLY_COMPLETED" -> IN_PROGRESS
+            else -> entries.firstOrNull { it.name == value } ?: OPEN
+        }
     }
 }
 
@@ -49,7 +49,8 @@ enum class UpdateKind(val label: String) {
     STATUS_CHANGE("Status"),
     SUB_CHECKOFF("Subcontractor completed"),
     SUB_REOPEN("Subcontractor reopened"),
-    REWALK("Re-walk");
+    REWALK("Re-walk"),
+    EDIT("Edit");
 
     companion object {
         fun fromStorage(value: String): UpdateKind =
@@ -100,17 +101,5 @@ data class PhotoMetadata(
     val longitude: Double? = null,
     val compassHeadingDegrees: Float? = null,
 ) {
-    fun summary(): String {
-        val parts = mutableListOf<String>()
-        parts += java.time.Instant.ofEpochMilli(capturedAtMillis)
-            .atZone(java.time.ZoneId.systemDefault())
-            .format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
-        if (latitude != null && longitude != null) {
-            parts += String.format(java.util.Locale.US, "%.5f, %.5f", latitude, longitude)
-        }
-        if (compassHeadingDegrees != null) {
-            parts += CompassHeading.format(compassHeadingDegrees)
-        }
-        return parts.joinToString(" · ")
-    }
+    fun summary(): String = PhotoStamp.lines(this).joinToString(" · ")
 }

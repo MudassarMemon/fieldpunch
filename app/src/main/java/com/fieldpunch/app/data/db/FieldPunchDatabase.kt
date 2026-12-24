@@ -19,7 +19,7 @@ import com.fieldpunch.app.data.model.ConstructionTrades
         PunchItemSubcontractorEntity::class,
         PunchUpdateEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 abstract class FieldPunchDatabase : RoomDatabase() {
@@ -192,9 +192,16 @@ abstract class FieldPunchDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE projects ADD COLUMN coverFileName TEXT NOT NULL DEFAULT ''")
+                db.execSQL("UPDATE punch_items SET status = 'IN_PROGRESS' WHERE status = 'PARTIALLY_COMPLETED'")
+            }
+        }
+
         fun create(context: Context): FieldPunchDatabase =
             Room.databaseBuilder(context.applicationContext, FieldPunchDatabase::class.java, NAME)
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .build()
 
         fun createInMemory(context: Context): FieldPunchDatabase =

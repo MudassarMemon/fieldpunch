@@ -7,7 +7,8 @@ import com.fieldpunch.app.data.capture.CaptureSessionStore
 import com.fieldpunch.app.data.capture.FieldMetadataCapture
 import com.fieldpunch.app.data.capture.SessionPhoto
 import com.fieldpunch.app.data.files.PhotoStorage
-import com.fieldpunch.app.data.model.CompassHeading
+import com.fieldpunch.app.data.model.PhotoMetadata
+import com.fieldpunch.app.data.model.PhotoStamp
 import com.fieldpunch.app.data.repo.FieldPunchRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -17,13 +18,12 @@ import java.io.File
 
 data class PhotoCaptureUi(
     val projectId: Long = 0,
-    val walkMode: Boolean = false,
     val photos: List<SessionPhoto> = emptyList(),
-    val headingLabel: String = "Heading unavailable",
-    val gpsLabel: String = "GPS waiting for fix or permission",
+    val hudLines: List<String> = emptyList(),
     val error: String? = null,
     val saving: Boolean = false,
-    val ready: Boolean = true,
+    val attachToItemId: Long? = null,
+    val rewalkItemId: Long? = null,
 )
 
 class PhotoCaptureViewModel(
@@ -38,56 +38,49 @@ class PhotoCaptureViewModel(
     seedWalkPhotoIds: List<Long>,
 ) : ViewModel() {
     private val _ui = MutableStateFlow(
-        PhotoCaptureUi(projectId = projectId, walkMode = walkMode, photos = session.photos.toList()),
+        PhotoCaptureUi(
+            projectId = projectId,
+            photos = session.photos.toList(),
+            attachToItemId = attachToItemId,
+            rewalkItemId = rewalkUpdateForItemId,
+        ),
     )
     val ui: StateFlow<PhotoCaptureUi> = _ui
 
     init {
-        if (session.projectId != projectId || session.photos.isEmpty()) {
+        if (session.projectId != projectId) {
             session.reset(projectId, walkMode, attachToItemId, rewalkUpdateForItemId)
         } else {
             session.walkMode = walkMode
             session.attachToItemId = attachToItemId
             session.rewalkUpdateForItemId = rewalkUpdateForItemId
         }
-        if (seedWalkPhotoIds.isNotEmpty()) {
-            _ui.update { it.copy(ready = false) }
-            viewModelScope.launch {
-                seedFromWalkPhotos(seedWalkPhotoIds)
-                _ui.update { it.copy(ready = true) }
-            }
+        if (seedWalkPhotoIds.isNotEmpty() && session.photos.isEmpty()) {
+            viewModelScope.launch { seedFromWalkPhotos(seedWalkPhotoIds) }
         }
         metadataCapture.start()
-        refreshLiveLabels()
+        refreshHud()
         publish()
     }
 
     fun cameraCaptureFile(): File = photoStorage.newCameraCaptureFile()
 
-    fun refreshLiveLabels() {
+    fun refreshHud() {
         val snap = metadataCapture.snapshot()
-        _ui.update {
-            it.copy(
-                headingLabel = CompassHeading.format(snap.compassHeadingDegrees),
-                gpsLabel = if (snap.latitude != null && snap.longitude != null) {
-                    String.format("%.5f, %.5f", snap.latitude, snap.longitude)
-                } else {
-                    "GPS unavailable until permission and a location fix"
-                },
-            )
-        }
+        _ui.update { it.copy(hudLines = PhotoStamp.hudLines(snap)) }
     }
 
     fun addCapturedPhoto(file: File) {
         viewModelScope.launch {
             try {
-                val processed = photoStorage.importSessionFromFile(file)
+                val metadata = metadataCapture.snapshot()
+                val processed = photoStorage.importSessionFromFile(file, metadata)
                 file.delete()
                 session.add(
                     SessionPhoto(
                         originalFile = processed,
                         displayFile = processed,
-                        metadata = metadataCapture.snapshot(),
+                        metadata = metadata,
                     ),
                 )
                 publish()
@@ -101,12 +94,14 @@ class PhotoCaptureViewModel(
         viewModelScope.launch {
             try {
                 uris.forEach { uri ->
+                    val metadata = metadataCapture.snapshot()
                     val processed = photoStorage.importSessionFromUri(uri)
+                    PhotoStamp.burnOnto(processed, metadata)
                     session.add(
                         SessionPhoto(
                             originalFile = processed,
                             displayFile = processed,
-                            metadata = metadataCapture.snapshot(),
+                            metadata = metadata,
                         ),
                     )
                 }
@@ -122,16 +117,65 @@ class PhotoCaptureViewModel(
         publish()
     }
 
-    fun saveWalkQueue(onSaved: () -> Unit) {
+    fun refreshPhotos() {
+        publish()
+    }
+
+    fun hasUnsavedCreation(): Boolean = session.hasUnsavedCreation()
+
+    fun discardSession() {
+        session.photos.clear()
+        session.dirtyDetails = false
+    }
+
+    fun saveDraft(onSaved: () -> Unit) {
         viewModelScope.launch {
             _ui.update { it.copy(saving = true, error = null) }
             try {
-                repository.saveWalkSession(projectId, session.photos.toList())
+                if (session.photos.isNotEmpty()) {
+                    repository.createDraftFromPhotos(projectId, session.photos.toList())
+                }
                 session.photos.clear()
+                session.dirtyDetails = false
                 onSaved()
             } catch (t: Throwable) {
-                _ui.update { it.copy(saving = false, error = t.message ?: "Unable to save walk photos") }
+                _ui.update { it.copy(saving = false, error = t.message ?: "Unable to save draft") }
             }
+        }
+    }
+
+    fun finishCapture(onNewItem: () -> Unit, onAttached: (Long) -> Unit) {
+        val attachId = session.attachToItemId
+        val rewalkId = session.rewalkUpdateForItemId
+        when {
+            attachId != null -> viewModelScope.launch {
+                _ui.update { it.copy(saving = true, error = null) }
+                try {
+                    session.photos.forEach { photo ->
+                        repository.attachSessionPhoto(projectId, attachId, photo)
+                    }
+                    session.photos.clear()
+                    onAttached(attachId)
+                } catch (t: Throwable) {
+                    _ui.update { it.copy(saving = false, error = t.message ?: "Unable to attach photos") }
+                }
+            }
+            rewalkId != null -> viewModelScope.launch {
+                _ui.update { it.copy(saving = true, error = null) }
+                try {
+                    repository.addManualUpdate(
+                        punchItemId = rewalkId,
+                        body = "Re-walk photos attached",
+                        sessionPhotos = session.photos.toList(),
+                        rewalk = true,
+                    )
+                    session.photos.clear()
+                    onAttached(rewalkId)
+                } catch (t: Throwable) {
+                    _ui.update { it.copy(saving = false, error = t.message ?: "Unable to save re-walk photos") }
+                }
+            }
+            else -> onNewItem()
         }
     }
 
@@ -150,7 +194,7 @@ class PhotoCaptureViewModel(
                 SessionPhoto(
                     originalFile = copy,
                     displayFile = copy,
-                    metadata = com.fieldpunch.app.data.model.PhotoMetadata(
+                    metadata = PhotoMetadata(
                         capturedAtMillis = photo.capturedAtMillis,
                         latitude = photo.latitude,
                         longitude = photo.longitude,
@@ -165,7 +209,14 @@ class PhotoCaptureViewModel(
     }
 
     private fun publish() {
-        _ui.update { it.copy(photos = session.photos.toList(), saving = false) }
-        refreshLiveLabels()
+        _ui.update {
+            it.copy(
+                photos = session.photos.toList(),
+                saving = false,
+                attachToItemId = session.attachToItemId,
+                rewalkItemId = session.rewalkUpdateForItemId,
+            )
+        }
+        refreshHud()
     }
 }

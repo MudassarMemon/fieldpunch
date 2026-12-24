@@ -1,13 +1,16 @@
 package com.fieldpunch.app.ui.screens
 
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.fieldpunch.app.data.files.PhotoStorage
 import com.fieldpunch.app.data.model.ConstructionTrades
 import com.fieldpunch.app.data.repo.FieldPunchRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.io.File
 
 data class ProjectFormState(
     val id: Long = 0,
@@ -16,6 +19,7 @@ data class ProjectFormState(
     val clientName: String = "",
     val projectCode: String = "",
     val notes: String = "",
+    val coverFileName: String = "",
     val trades: List<String> = ConstructionTrades.seeded,
     val subcontractors: List<String> = emptyList(),
     val loaded: Boolean = false,
@@ -25,6 +29,7 @@ data class ProjectFormState(
 
 class ProjectEditViewModel(
     private val repository: FieldPunchRepository,
+    private val photoStorage: PhotoStorage,
     private val projectId: Long,
 ) : ViewModel() {
     private val _state = MutableStateFlow(ProjectFormState(loaded = projectId == 0L))
@@ -32,29 +37,53 @@ class ProjectEditViewModel(
 
     init {
         if (projectId != 0L) {
-            viewModelScope.launch {
-                val project = repository.getProject(projectId)
-                if (project == null) {
-                    _state.update { it.copy(loaded = true, error = "Project not found") }
-                } else {
-                    _state.value = ProjectFormState(
-                        id = project.id,
-                        name = project.name,
-                        siteAddress = project.siteAddress,
-                        clientName = project.clientName,
-                        projectCode = project.projectCode,
-                        notes = project.notes,
-                        trades = repository.getProjectTrades(project.id),
-                        subcontractors = repository.getProjectSubcontractors(project.id),
-                        loaded = true,
-                    )
-                }
+            viewModelScope.launch { reload(projectId) }
+        }
+    }
+
+    fun coverFile(): File? {
+        val current = _state.value
+        if (current.id == 0L || current.coverFileName.isBlank()) return null
+        return photoStorage.coverFile(current.id, current.coverFileName).takeIf { it.exists() }
+    }
+
+    fun cameraCaptureFile(): File = photoStorage.newCameraCaptureFile()
+
+    fun update(transform: (ProjectFormState) -> ProjectFormState) {
+        _state.update(transform)
+    }
+
+    fun setCoverFromUri(uri: Uri) {
+        val id = _state.value.id
+        if (id == 0L) {
+            _state.update { it.copy(error = "Save the project before adding a cover photo") }
+            return
+        }
+        viewModelScope.launch {
+            try {
+                repository.setProjectCoverFromUri(id, uri)
+                reload(id)
+            } catch (t: Throwable) {
+                _state.update { it.copy(error = t.message ?: "Unable to save cover photo") }
             }
         }
     }
 
-    fun update(transform: (ProjectFormState) -> ProjectFormState) {
-        _state.update(transform)
+    fun setCoverFromFile(file: File) {
+        val id = _state.value.id
+        if (id == 0L) {
+            _state.update { it.copy(error = "Save the project before adding a cover photo") }
+            return
+        }
+        viewModelScope.launch {
+            try {
+                repository.setProjectCoverFromFile(id, file)
+                file.delete()
+                reload(id)
+            } catch (t: Throwable) {
+                _state.update { it.copy(error = t.message ?: "Unable to save cover photo") }
+            }
+        }
     }
 
     fun addTrade(name: String) {
@@ -155,6 +184,26 @@ class ProjectEditViewModel(
         viewModelScope.launch {
             repository.deleteProject(id)
             onDeleted()
+        }
+    }
+
+    private suspend fun reload(id: Long) {
+        val project = repository.getProject(id)
+        if (project == null) {
+            _state.update { it.copy(loaded = true, error = "Project not found") }
+        } else {
+            _state.value = ProjectFormState(
+                id = project.id,
+                name = project.name,
+                siteAddress = project.siteAddress,
+                clientName = project.clientName,
+                projectCode = project.projectCode,
+                notes = project.notes,
+                coverFileName = project.coverFileName,
+                trades = repository.getProjectTrades(project.id),
+                subcontractors = repository.getProjectSubcontractors(project.id),
+                loaded = true,
+            )
         }
     }
 }

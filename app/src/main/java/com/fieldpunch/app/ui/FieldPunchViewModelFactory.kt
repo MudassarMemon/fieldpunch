@@ -24,6 +24,7 @@ class FieldPunchViewModelFactory(
     private val rewalkItemId: Long? = null,
     private val markupIndex: Int = 0,
     private val walkPhotoIds: List<Long> = emptyList(),
+    private val sessionPhotoId: String = "",
 ) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -31,9 +32,9 @@ class FieldPunchViewModelFactory(
             modelClass.isAssignableFrom(ProjectListViewModel::class.java) ->
                 ProjectListViewModel(container.repository, container.sampleSeeder)
             modelClass.isAssignableFrom(ProjectEditViewModel::class.java) ->
-                ProjectEditViewModel(container.repository, projectId)
+                ProjectEditViewModel(container.repository, container.photoStorage, projectId)
             modelClass.isAssignableFrom(ProjectDetailViewModel::class.java) ->
-                ProjectDetailViewModel(container.repository, container.exportService, projectId)
+                ProjectDetailViewModel(container.repository, container.exportService, container.photoStorage, projectId)
             modelClass.isAssignableFrom(PunchItemEditViewModel::class.java) ->
                 PunchItemEditViewModel(
                     container.repository,
@@ -66,6 +67,7 @@ class FieldPunchViewModelFactory(
                     container.captureSession,
                     photoId,
                     markupIndex,
+                    sessionPhotoId,
                 )
             modelClass.isAssignableFrom(WalkPhotosViewModel::class.java) ->
                 WalkPhotosViewModel(container.repository, projectId)

@@ -44,7 +44,7 @@ class SampleProjectSeederTest {
         val partial = items.first { it.trades.size > 1 && it.subcontractors.size > 1 }
         assertThat(partial.subcontractors.count { it.isCompleted }).isEqualTo(1)
         assertThat(partial.subcontractors.count { !it.isCompleted }).isEqualTo(1)
-        assertThat(partial.item.status).isEqualTo(PunchStatus.PARTIALLY_COMPLETED.name)
+        assertThat(partial.item.status).isEqualTo(PunchStatus.IN_PROGRESS.name)
         assertThat(partial.photos.any { it.markupJson.contains("oval") }).isTrue()
         assertThat(partial.photos.any { it.latitude != null && it.compassHeadingDegrees != null }).isTrue()
         assertThat(partial.updates.any { it.update.body.contains("2 weeks later") }).isTrue()

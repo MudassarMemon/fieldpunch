@@ -32,7 +32,16 @@ class CaptureSessionStore {
         this.attachToItemId = attachToItemId
         this.rewalkUpdateForItemId = rewalkUpdateForItemId
         photos.clear()
+        dirtyDetails = false
     }
+
+    fun beginNewPunchSession(projectId: Long) {
+        reset(projectId = projectId)
+    }
+
+    var dirtyDetails: Boolean = false
+
+    fun hasUnsavedCreation(): Boolean = photos.isNotEmpty() || dirtyDetails
 
     fun add(photo: SessionPhoto) {
         photos += photo

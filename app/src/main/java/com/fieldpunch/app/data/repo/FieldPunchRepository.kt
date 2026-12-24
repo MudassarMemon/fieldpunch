@@ -20,6 +20,8 @@ import com.fieldpunch.app.data.markup.PhotoMarkup
 import com.fieldpunch.app.data.model.ConstructionTrades
 import com.fieldpunch.app.data.model.PhotoMetadata
 import com.fieldpunch.app.data.model.PhotoTag
+import com.fieldpunch.app.data.model.PunchEditAudit
+import com.fieldpunch.app.data.model.PunchEditSnapshot
 import com.fieldpunch.app.data.model.PunchPriority
 import com.fieldpunch.app.data.model.PunchStatus
 import com.fieldpunch.app.data.model.UpdateKind
@@ -177,6 +179,24 @@ class FieldPunchRepository(
         projects.update(project.copy(name = project.name.trim(), updatedAt = now))
     }
 
+    suspend fun setProjectCoverFromFile(projectId: Long, source: File, now: Long = System.currentTimeMillis()) {
+        val project = projects.getById(projectId) ?: return
+        val fileName = photoStorage.importCoverFromFile(projectId, source)
+        projects.update(project.copy(coverFileName = fileName, updatedAt = now))
+    }
+
+    suspend fun setProjectCoverFromUri(projectId: Long, uri: android.net.Uri, now: Long = System.currentTimeMillis()) {
+        val project = projects.getById(projectId) ?: return
+        val fileName = photoStorage.importCoverFromUri(projectId, uri)
+        projects.update(project.copy(coverFileName = fileName, updatedAt = now))
+    }
+
+    fun coverFile(project: ProjectEntity): File? {
+        if (project.coverFileName.isBlank()) return null
+        val file = photoStorage.coverFile(project.id, project.coverFileName)
+        return file.takeIf { it.exists() }
+    }
+
     suspend fun deleteProject(projectId: Long) {
         val project = projects.getById(projectId) ?: return
         projects.delete(project)
@@ -301,6 +321,7 @@ class FieldPunchRepository(
         resolvedTrades.forEach { addProjectTrade(item.projectId, it) }
         resolvedSubs.forEach { addProjectSubcontractor(item.projectId, it) }
         val previousSubs = itemSubs.getByItem(item.id)
+        val previousTrades = itemTrades.getByItem(item.id).map { it.tradeName }
         items.update(
             item.copy(
                 title = item.title.trim(),
@@ -313,13 +334,35 @@ class FieldPunchRepository(
         )
         replaceItemTrades(item.id, resolvedTrades)
         replaceItemSubcontractors(item.id, resolvedSubs, previousSubs)
-        if (existing != null && existing.status != item.status) {
-            addUpdate(
-                punchItemId = item.id,
-                kind = UpdateKind.STATUS_CHANGE,
-                body = "Status changed from ${PunchStatus.fromStorage(existing.status).label} to ${PunchStatus.fromStorage(item.status).label}",
-                now = now,
+        if (existing != null) {
+            val before = PunchEditSnapshot(
+                title = existing.title,
+                location = existing.location,
+                trades = previousTrades.ifEmpty { existing.trade.split(",").map { it.trim() } },
+                subcontractors = previousSubs.map { it.subcontractorName },
+                priority = existing.priority,
+                status = existing.status,
+                dueDateEpochDay = existing.dueDateEpochDay,
+                notes = existing.notes,
             )
+            val after = PunchEditSnapshot(
+                title = item.title.trim(),
+                location = item.location.trim(),
+                trades = resolvedTrades,
+                subcontractors = resolvedSubs,
+                priority = item.priority,
+                status = item.status,
+                dueDateEpochDay = item.dueDateEpochDay,
+                notes = item.notes.trim(),
+            )
+            PunchEditAudit.diff(before, after).forEach { body ->
+                addUpdate(
+                    punchItemId = item.id,
+                    kind = if (body.startsWith("Status changed")) UpdateKind.STATUS_CHANGE else UpdateKind.EDIT,
+                    body = body,
+                    now = now,
+                )
+            }
         }
         applyPartialStatus(item.id, now)
         touchProject(item.projectId, now)
@@ -332,7 +375,7 @@ class FieldPunchRepository(
         addUpdate(
             punchItemId = itemId,
             kind = UpdateKind.STATUS_CHANGE,
-            body = "Status changed from ${PunchStatus.fromStorage(item.status).label} to ${next.label}",
+            body = "Status changed: ${PunchStatus.fromStorage(item.status).label} → ${next.label}",
             now = now,
         )
         touchProject(item.projectId, now)
@@ -735,8 +778,7 @@ class FieldPunchRepository(
         if (subs.isEmpty()) return
         val done = subs.count { it.isCompleted }
         val next = when {
-            done == 0 && status == PunchStatus.PARTIALLY_COMPLETED -> PunchStatus.IN_PROGRESS
-            done in 1 until subs.size -> PunchStatus.PARTIALLY_COMPLETED
+            done in 1 until subs.size -> PunchStatus.IN_PROGRESS
             else -> status
         }
         if (next != status) {
@@ -744,7 +786,7 @@ class FieldPunchRepository(
             addUpdate(
                 punchItemId = punchItemId,
                 kind = UpdateKind.STATUS_CHANGE,
-                body = "Status changed from ${status.label} to ${next.label}",
+                body = "Status changed: ${status.label} → ${next.label}",
                 now = now,
             )
         }
@@ -791,18 +833,16 @@ class FieldPunchRepository(
             var draft = 0
             var open = 0
             var inProgress = 0
-            var partial = 0
             var closed = 0
             itemList.forEach { item ->
                 when (PunchStatus.fromStorage(item.status)) {
                     PunchStatus.DRAFT -> draft++
                     PunchStatus.OPEN -> open++
                     PunchStatus.IN_PROGRESS -> inProgress++
-                    PunchStatus.PARTIALLY_COMPLETED -> partial++
                     PunchStatus.CLOSED -> closed++
                 }
             }
-            return StatusCounts(draft, open, inProgress, partial, closed)
+            return StatusCounts(draft, open, inProgress, closed)
         }
     }
 }

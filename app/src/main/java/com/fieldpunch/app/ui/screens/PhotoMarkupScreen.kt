@@ -2,26 +2,36 @@ package com.fieldpunch.app.ui.screens
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.filled.Circle
+import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Create
+import androidx.compose.material.icons.filled.NorthEast
+import androidx.compose.material.icons.filled.OpenWith
+import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -32,6 +42,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -41,8 +52,10 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -53,9 +66,10 @@ import com.fieldpunch.app.data.markup.MarkupTool
 import com.fieldpunch.app.data.markup.PhotoMarkup
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PhotoMarkupScreen(
     viewModel: PhotoMarkupViewModel,
@@ -67,6 +81,7 @@ fun PhotoMarkupScreen(
     var canvasSize by remember { mutableStateOf(IntSize.Zero) }
     var dragStart by remember { mutableStateOf<Offset?>(null) }
     var dragCurrent by remember { mutableStateOf<Offset?>(null) }
+    var moving by remember { mutableStateOf(false) }
     val freehand = remember { mutableStateListOf<MarkupPoint>() }
 
     fun norm(offset: Offset): Pair<Float, Float> {
@@ -78,12 +93,7 @@ fun PhotoMarkupScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = {
-                    Text(
-                        if (ui.savedPhoto) "Mark up photo"
-                        else "Markup ${ui.sessionIndex + 1} of ${ui.sessionCount.coerceAtLeast(1)}",
-                    )
-                },
+                title = { Text("Markup") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
@@ -98,43 +108,45 @@ fun PhotoMarkupScreen(
                 .padding(padding)
                 .padding(12.dp),
         ) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                MarkupTool.entries.forEach { tool ->
-                    FilterChip(
-                        selected = ui.tool == tool,
-                        onClick = { viewModel.setTool(tool) },
-                        label = {
-                            Text(
-                                when (tool) {
-                                    MarkupTool.OVAL -> "Circle / Oval"
-                                    MarkupTool.ARROW -> "Arrow"
-                                    MarkupTool.FREEHAND -> "Freehand"
-                                    MarkupTool.TEXT -> "Text callout"
-                                },
-                            )
-                        },
-                    )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ToolIcon(Icons.Default.Create, "Pen", ui.tool == MarkupTool.FREEHAND) { viewModel.setTool(MarkupTool.FREEHAND) }
+                ToolIcon(Icons.Default.Circle, "Circle", ui.tool == MarkupTool.OVAL) { viewModel.setTool(MarkupTool.OVAL) }
+                ToolIcon(Icons.Default.NorthEast, "Arrow", ui.tool == MarkupTool.ARROW) { viewModel.setTool(MarkupTool.ARROW) }
+                ToolIcon(Icons.Default.TextFields, "Text", ui.tool == MarkupTool.TEXT) { viewModel.setTool(MarkupTool.TEXT) }
+                ToolIcon(Icons.Default.OpenWith, "Move", ui.tool == MarkupTool.SELECT) { viewModel.setTool(MarkupTool.SELECT) }
+                IconButton(onClick = { viewModel.undo() }) {
+                    Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = "Undo")
+                }
+                IconButton(onClick = { viewModel.clear() }) {
+                    Icon(Icons.Default.Clear, contentDescription = "Clear")
                 }
             }
             Spacer(Modifier.height(8.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                MarkupColors.all.forEach { (label, color) ->
-                    FilterChip(
-                        selected = ui.color == color,
-                        onClick = { viewModel.setColor(color) },
-                        label = { Text(label) },
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                MarkupColors.all.forEach { (_, color) ->
+                    val selected = ui.color == color
+                    Box(
+                        modifier = Modifier
+                            .size(if (selected) 36.dp else 30.dp)
+                            .border(if (selected) 3.dp else 1.dp, if (selected) Color.Black else Color.Gray, CircleShape)
+                            .padding(3.dp)
+                            .background(Color(color), CircleShape)
+                            .clickable { viewModel.setColor(color) },
                     )
                 }
-                FilterChip(selected = false, onClick = { viewModel.undo() }, label = { Text("Undo") })
-                FilterChip(selected = false, onClick = { viewModel.clear() }, label = { Text("Clear") })
             }
-            if (ui.tool == MarkupTool.TEXT) {
+            if (ui.editingTextId != null) {
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
                     value = ui.textDraft,
                     onValueChange = viewModel::setTextDraft,
-                    label = { Text("Callout text") },
+                    label = { Text("Text") },
                     modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
                 )
             }
             Spacer(Modifier.height(8.dp))
@@ -144,27 +156,39 @@ fun PhotoMarkupScreen(
                     .fillMaxWidth()
                     .background(Color.Black)
                     .onSizeChanged { canvasSize = it }
-                    .pointerInput(ui.tool, ui.color) {
-                        if (ui.tool == MarkupTool.TEXT) {
-                            detectTapGestures { offset ->
+                    .pointerInput(ui.tool, ui.selectedId, ui.annotations) {
+                        detectTapGestures { offset ->
+                            val (x, y) = norm(offset)
+                            viewModel.tapAt(x, y)
+                        }
+                    }
+                    .pointerInput(ui.tool, ui.color, ui.selectedId) {
+                        detectDragGestures(
+                            onDragStart = { offset ->
+                                dragStart = offset
+                                dragCurrent = offset
+                                freehand.clear()
                                 val (x, y) = norm(offset)
-                                viewModel.addTextAt(x, y)
-                            }
-                        } else {
-                            detectDragGestures(
-                                onDragStart = { offset ->
-                                    dragStart = offset
-                                    dragCurrent = offset
-                                    freehand.clear()
-                                    val (x, y) = norm(offset)
-                                    freehand += MarkupPoint(x, y)
-                                },
-                                onDrag = { change, _ ->
-                                    dragCurrent = change.position
+                                freehand += MarkupPoint(x, y)
+                                val selected = ui.annotations.firstOrNull { it.id == ui.selectedId }
+                                moving = selected != null && (
+                                    ui.tool == MarkupTool.SELECT ||
+                                        com.fieldpunch.app.data.markup.MarkupEditor.hits(selected, x, y)
+                                    )
+                            },
+                            onDrag = { change, dragAmount ->
+                                dragCurrent = change.position
+                                if (moving) {
+                                    val w = canvasSize.width.coerceAtLeast(1).toFloat()
+                                    val h = canvasSize.height.coerceAtLeast(1).toFloat()
+                                    viewModel.moveSelected(dragAmount.x / w, dragAmount.y / h)
+                                } else {
                                     val (x, y) = norm(change.position)
                                     freehand += MarkupPoint(x, y)
-                                },
-                                onDragEnd = {
+                                }
+                            },
+                            onDragEnd = {
+                                if (!moving) {
                                     val start = dragStart
                                     val end = dragCurrent
                                     if (start != null && end != null) {
@@ -173,12 +197,13 @@ fun PhotoMarkupScreen(
                                         markupFromDrag(ui.tool, ui.color, sx, sy, ex, ey, freehand.toList())
                                             ?.let(viewModel::addAnnotation)
                                     }
-                                    dragStart = null
-                                    dragCurrent = null
-                                    freehand.clear()
-                                },
-                            )
-                        }
+                                }
+                                dragStart = null
+                                dragCurrent = null
+                                freehand.clear()
+                                moving = false
+                            },
+                        )
                     },
             ) {
                 val image = ui.image
@@ -187,30 +212,51 @@ fun PhotoMarkupScreen(
                         drawImage(image, dstSize = IntSize(size.width.toInt(), size.height.toInt()))
                     }
                     ui.annotations.forEach { annotation ->
-                        drawComposeAnnotation(annotation, size.width, size.height)
+                        drawComposeAnnotation(annotation, size.width, size.height, annotation.id == ui.selectedId)
                     }
                     val start = dragStart
                     val current = dragCurrent
-                    if (start != null && current != null && ui.tool != MarkupTool.TEXT) {
+                    if (!moving && start != null && current != null && ui.tool != MarkupTool.TEXT && ui.tool != MarkupTool.SELECT) {
                         val (sx, sy) = (start.x / size.width) to (start.y / size.height)
                         val (ex, ey) = (current.x / size.width) to (current.y / size.height)
                         markupFromDrag(ui.tool, ui.color, sx, sy, ex, ey, freehand.toList())
-                            ?.let { drawComposeAnnotation(it, size.width, size.height) }
+                            ?.let { drawComposeAnnotation(it, size.width, size.height, false) }
+                    }
+                }
+                val selected = ui.annotations.firstOrNull { it.id == ui.selectedId }
+                if (selected != null && canvasSize.width > 0) {
+                    val rect = PhotoMarkup.selectionRect(selected, canvasSize.width.toFloat(), canvasSize.height.toFloat())
+                    IconButton(
+                        onClick = { viewModel.deleteSelected() },
+                        modifier = Modifier.offset {
+                            IntOffset(rect.right.roundToInt() - 24, (rect.top.roundToInt() - 24).coerceAtLeast(0))
+                        },
+                    ) {
+                        Icon(Icons.Default.Close, contentDescription = "Delete markup", tint = Color.White)
                     }
                 }
             }
             ui.error?.let { Text(it, color = Color.Red) }
             Spacer(Modifier.height(8.dp))
             Button(
-                onClick = { viewModel.saveMarkup(onSessionFinished, onSavedPhoto) },
+                onClick = {
+                    viewModel.commitTextEdit()
+                    viewModel.saveMarkup(if (ui.savedPhoto) onSavedPhoto else onSessionFinished)
+                },
                 modifier = Modifier.fillMaxWidth(),
-            ) { Text(if (ui.savedPhoto) "Save markup" else "Save markup and continue") }
-            Spacer(Modifier.height(8.dp))
-            OutlinedButton(
-                onClick = { viewModel.skipMarkup(onSessionFinished, onSavedPhoto) },
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text("Skip markup") }
+            ) { Text("Done") }
         }
+    }
+}
+
+@Composable
+private fun ToolIcon(icon: ImageVector, label: String, selected: Boolean, onClick: () -> Unit) {
+    IconButton(onClick = onClick) {
+        Icon(
+            icon,
+            contentDescription = label,
+            tint = if (selected) Color(0xFF1D4ED8) else Color.Unspecified,
+        )
     }
 }
 
@@ -218,6 +264,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawComposeAnnotati
     annotation: MarkupAnnotation,
     width: Float,
     height: Float,
+    selected: Boolean,
 ) {
     val color = Color(annotation.color)
     val stroke = Stroke(width = (width / 180f).coerceAtLeast(4f), cap = StrokeCap.Round)
@@ -259,8 +306,17 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawComposeAnnotati
         }
         is MarkupAnnotation.TextCallout -> {
             drawIntoCanvas { canvas ->
-                PhotoMarkup.draw(canvas.nativeCanvas, width, height, listOf(annotation))
+                PhotoMarkup.draw(canvas.nativeCanvas, width, height, listOf(annotation), if (selected) annotation.id else null)
             }
         }
+    }
+    if (selected && annotation !is MarkupAnnotation.TextCallout) {
+        val rect = PhotoMarkup.selectionRect(annotation, width, height)
+        drawRect(
+            color = Color(0xFFFFEB3B),
+            topLeft = Offset(rect.left, rect.top),
+            size = Size(rect.width(), rect.height()),
+            style = Stroke(width = 3f),
+        )
     }
 }

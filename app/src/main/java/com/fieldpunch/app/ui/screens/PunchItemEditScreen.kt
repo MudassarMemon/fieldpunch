@@ -1,6 +1,7 @@
 package com.fieldpunch.app.ui.screens
 
 import android.graphics.BitmapFactory
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -37,6 +38,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,9 +53,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.fieldpunch.app.data.capture.SessionPhoto
 import com.fieldpunch.app.data.db.PhotoEntity
-import com.fieldpunch.app.data.model.CompassHeading
-import com.fieldpunch.app.data.model.PhotoMetadata
 import com.fieldpunch.app.data.model.PhotoTag
 import com.fieldpunch.app.data.model.PunchPriority
 import com.fieldpunch.app.data.model.PunchStatus
@@ -70,8 +71,10 @@ import java.time.ZoneOffset
 fun PunchItemEditScreen(
     viewModel: PunchItemEditViewModel,
     onBack: () -> Unit,
+    onFinished: () -> Unit,
     onOpenPhoto: (Long) -> Unit,
     onMarkupPhoto: (Long) -> Unit,
+    onMarkupSessionPhoto: (String) -> Unit,
     onAddPhotos: () -> Unit,
     onAddRewalk: () -> Unit,
     onDeleted: () -> Unit,
@@ -80,12 +83,26 @@ fun PunchItemEditScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     var showDatePicker by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var confirmExit by remember { mutableStateOf(false) }
     var tradePicker by remember { mutableStateOf(false) }
     var subPicker by remember { mutableStateOf(false) }
     var editingPhoto by remember { mutableStateOf<PhotoEntity?>(null) }
+    val creating = state.itemId == 0L
+
+    fun requestBack() {
+        if (creating && viewModel.hasUnsavedCreation()) {
+            confirmExit = true
+        } else {
+            viewModel.flushAutosave()
+            onBack()
+        }
+    }
+
+    BackHandler { requestBack() }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) viewModel.refreshSessionPhotos()
             if (event == Lifecycle.Event.ON_STOP) viewModel.flushAutosave()
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -95,15 +112,14 @@ fun PunchItemEditScreen(
         }
     }
 
+    LaunchedEffect(Unit) { viewModel.refreshSessionPhotos() }
+
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(if (state.itemId == 0L) "New punch item" else "Edit punch item") },
+                title = { Text(if (creating) "Details" else "Edit punch item") },
                 navigationIcon = {
-                    IconButton(onClick = {
-                        viewModel.flushAutosave()
-                        onBack()
-                    }) {
+                    IconButton(onClick = { requestBack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
                 },
@@ -117,10 +133,30 @@ fun PunchItemEditScreen(
                 .padding(16.dp)
                 .verticalScroll(rememberScrollState()),
         ) {
-            if (state.sessionPhotoCount > 0) {
-                Text("${state.sessionPhotoCount} captured photo(s) will attach when you save.")
+            Text("Photos", style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(8.dp))
+            Button(onClick = onAddPhotos, modifier = Modifier.fillMaxWidth()) { Text("Add photos") }
+            Spacer(Modifier.height(12.dp))
+            state.sessionPhotos.forEach { photo ->
+                SessionPhotoRow(
+                    photo = photo,
+                    onMarkup = { onMarkupSessionPhoto(photo.id) },
+                    onDelete = { viewModel.deleteSessionPhoto(photo.id) },
+                )
                 Spacer(Modifier.height(8.dp))
             }
+            state.photos.forEach { photo ->
+                PhotoRow(
+                    photo = photo,
+                    file = viewModel.photoFile(photo),
+                    onOpen = { onOpenPhoto(photo.id) },
+                    onMarkup = { onMarkupPhoto(photo.id) },
+                    onEdit = { editingPhoto = photo },
+                    onDelete = { viewModel.deletePhoto(photo.id) },
+                )
+                Spacer(Modifier.height(8.dp))
+            }
+            Spacer(Modifier.height(8.dp))
             OutlinedTextField(
                 value = state.title,
                 onValueChange = { value -> viewModel.update { it.copy(title = value, error = null) } },
@@ -205,25 +241,8 @@ fun PunchItemEditScreen(
                 Text("Updated ${Formatters.timestamp(it)}", style = MaterialTheme.typography.bodySmall)
             }
             Spacer(Modifier.height(16.dp))
-            Text("Photos", style = MaterialTheme.typography.titleMedium)
-            Text("Add more photos with timestamp, GPS, compass, and optional markup.")
-            Spacer(Modifier.height(8.dp))
-            Button(onClick = onAddPhotos, modifier = Modifier.fillMaxWidth()) { Text("Add photos") }
-            Spacer(Modifier.height(12.dp))
-            state.photos.forEach { photo ->
-                PhotoRow(
-                    photo = photo,
-                    file = viewModel.photoFile(photo),
-                    onOpen = { onOpenPhoto(photo.id) },
-                    onMarkup = { onMarkupPhoto(photo.id) },
-                    onEdit = { editingPhoto = photo },
-                    onDelete = { viewModel.deletePhoto(photo.id) },
-                )
-                Spacer(Modifier.height(8.dp))
-            }
-            Spacer(Modifier.height(16.dp))
             Text("Updates & History", style = MaterialTheme.typography.titleMedium)
-            if (state.itemId != 0L) {
+            if (!creating) {
                 OutlinedTextField(
                     value = state.updateNote,
                     onValueChange = { value -> viewModel.update { it.copy(updateNote = value) } },
@@ -260,16 +279,16 @@ fun PunchItemEditScreen(
             state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             state.savedMessage?.let { Text(it) }
             Spacer(Modifier.height(16.dp))
-            Button(onClick = { viewModel.save { onBack() } }, modifier = Modifier.fillMaxWidth()) {
-                Text("Save punch item")
+            Button(onClick = { viewModel.save { onFinished() } }, modifier = Modifier.fillMaxWidth()) {
+                Text("Save")
             }
             Spacer(Modifier.height(8.dp))
-            OutlinedButton(onClick = { viewModel.saveDraft { onBack() } }, modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(onClick = { viewModel.saveDraft { onFinished() } }, modifier = Modifier.fillMaxWidth()) {
                 Text("Save Draft")
             }
             Spacer(Modifier.height(8.dp))
             OutlinedButton(onClick = { confirmDelete = true }, modifier = Modifier.fillMaxWidth()) {
-                Text(if (state.itemId == 0L) "Discard" else "Delete punch item")
+                Text(if (creating) "Discard" else "Delete punch item")
             }
         }
     }
@@ -350,15 +369,30 @@ fun PunchItemEditScreen(
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
-            title = { Text(if (state.itemId == 0L) "Discard item?" else "Delete punch item?") },
-            text = { Text("Photos attached to this item will also be removed.") },
+            title = { Text(if (creating) "Discard item?" else "Delete punch item?") },
+            text = { Text(if (creating) "Captured photos and details for this item will be discarded." else "Photos attached to this item will also be removed.") },
             confirmButton = {
                 TextButton(onClick = {
                     confirmDelete = false
                     viewModel.deleteItem(onDeleted)
-                }) { Text("Delete") }
+                }) { Text(if (creating) "Discard" else "Delete") }
             },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
+        )
+    }
+
+    if (confirmExit) {
+        UnsavedCreationDialog(
+            onSaveDraft = {
+                confirmExit = false
+                viewModel.saveDraft { onFinished() }
+            },
+            onDiscard = {
+                confirmExit = false
+                viewModel.discardCreation()
+                onFinished()
+            },
+            onCancel = { confirmExit = false },
         )
     }
 }
@@ -412,6 +446,34 @@ private fun MultiSelectDialog(
 }
 
 @Composable
+private fun SessionPhotoRow(
+    photo: SessionPhoto,
+    onMarkup: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val bitmap = remember(photo.displayFile.absolutePath, photo.displayFile.lastModified()) {
+        if (photo.displayFile.exists()) BitmapFactory.decodeFile(photo.displayFile.absolutePath) else null
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (bitmap != null) {
+            Image(
+                bitmap = bitmap.asImageBitmap(),
+                contentDescription = "Captured photo",
+                modifier = Modifier
+                    .size(84.dp)
+                    .clickable(onClick = onMarkup),
+                contentScale = ContentScale.Crop,
+            )
+        }
+        Column(Modifier.weight(1f)) {
+            Text(photo.metadata.summary(), style = MaterialTheme.typography.bodySmall)
+            TextButton(onClick = onMarkup) { Text("Edit markup") }
+            TextButton(onClick = onDelete) { Text("Delete photo") }
+        }
+    }
+}
+
+@Composable
 private fun PhotoRow(
     photo: PhotoEntity,
     file: File,
@@ -436,11 +498,7 @@ private fun PhotoRow(
         }
         Column(Modifier.weight(1f)) {
             Text("${PhotoTag.fromStorage(photo.tag).label}${if (photo.caption.isNotBlank()) " · ${photo.caption}" else ""}")
-            Text(
-                PhotoMetadata(photo.capturedAtMillis, photo.latitude, photo.longitude, photo.compassHeadingDegrees).summary(),
-                style = MaterialTheme.typography.bodySmall,
-            )
-            Text(CompassHeading.format(photo.compassHeadingDegrees), style = MaterialTheme.typography.bodySmall)
+            Text(photoMetadataSummary(photo), style = MaterialTheme.typography.bodySmall)
             TextButton(onClick = onOpen) { Text("Preview") }
             TextButton(onClick = onMarkup) { Text("Mark up photo") }
             TextButton(onClick = onEdit) { Text("Edit tag / caption") }
@@ -448,3 +506,11 @@ private fun PhotoRow(
         }
     }
 }
+
+private fun photoMetadataSummary(photo: PhotoEntity): String =
+    com.fieldpunch.app.data.model.PhotoMetadata(
+        photo.capturedAtMillis,
+        photo.latitude,
+        photo.longitude,
+        photo.compassHeadingDegrees,
+    ).summary()

@@ -13,6 +13,7 @@ data class ProjectEntity(
     val clientName: String = "",
     val projectCode: String = "",
     val notes: String = "",
+    val coverFileName: String = "",
     val createdAt: Long,
     val updatedAt: Long,
 )
@@ -180,10 +181,9 @@ data class StatusCounts(
     val draft: Int = 0,
     val open: Int = 0,
     val inProgress: Int = 0,
-    val partiallyCompleted: Int = 0,
     val closed: Int = 0,
 ) {
-    val total: Int get() = draft + open + inProgress + partiallyCompleted + closed
+    val total: Int get() = draft + open + inProgress + closed
     val completionFraction: Float
         get() = if (total == 0) 0f else closed.toFloat() / total.toFloat()
 }

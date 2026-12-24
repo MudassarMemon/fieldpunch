@@ -43,8 +43,8 @@ Photos are stored in `filesDir/projects/<projectId>/photos/` and are never writt
 ## First-run check
 
 1. Open the app and tap **Load Sample Jobsite Project**.
-2. Inside a project, tap **+** to capture photos first, optionally mark them up, then Save Draft or fill details.
-3. Use **Quick Photo Walk** to queue uncategorized photos, then convert or attach them.
+2. Inside a project, tap **+** to open the in-app camera, capture or import photos, mark them up, then fill Details and Save or Save Draft.
+3. Open Project Settings from the gear icon to edit project info, cover photo, trades, and subcontractors.
 4. Assign multiple trades and subcontractors, cross off one sub, and add a re-walk note.
-5. Export a PDF and CSV, then Share or Save to Device.
+5. Export a PDF and CSV from the Share / Export icon, then Share or Save to Device.
 6. Set company name, inspector, and logo in Settings and export the PDF again.

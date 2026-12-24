@@ -12,11 +12,13 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import java.io.File
 import java.io.FileOutputStream
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class PhotoStorageTest {
     private lateinit var context: Context
     private lateinit var storage: PhotoStorage
@@ -100,7 +102,10 @@ class PhotoStorageTest {
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         bitmap.eraseColor(color)
         file.parentFile?.mkdirs()
-        FileOutputStream(file).use { bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+        FileOutputStream(file).use { out ->
+            check(bitmap.compress(Bitmap.CompressFormat.JPEG, 90, out)) { "Unable to write JPEG ${file.absolutePath}" }
+        }
         bitmap.recycle()
+        check(file.exists() && file.length() > 0L) { "JPEG was not written to ${file.absolutePath}" }
     }
 }

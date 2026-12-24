@@ -14,6 +14,9 @@ class PhotoStorage(private val context: Context) {
 
     fun photoFile(projectId: Long, fileName: String): File = File(photosDir(projectId), fileName)
 
+    fun coverFile(projectId: Long, fileName: String = "cover.jpg"): File =
+        File(projectDir(projectId).apply { mkdirs() }, fileName.ifBlank { "cover.jpg" })
+
     fun ensurePhotosDir(projectId: Long): File = photosDir(projectId).apply { mkdirs() }
 
     fun brandingDir(): File = File(context.filesDir, "branding").apply { mkdirs() }
@@ -39,9 +42,12 @@ class PhotoStorage(private val context: Context) {
         return fileName
     }
 
-    fun importSessionFromFile(source: File): File {
+    fun importSessionFromFile(source: File, metadata: com.fieldpunch.app.data.model.PhotoMetadata? = null): File {
         val dest = newSessionFile()
         PhotoProcessor.processToJpeg(source, dest)
+        if (metadata != null) {
+            com.fieldpunch.app.data.model.PhotoStamp.burnOnto(dest, metadata)
+        }
         return dest
     }
 
@@ -74,6 +80,27 @@ class PhotoStorage(private val context: Context) {
             temp.delete()
         }
         return fileName
+    }
+
+    fun importCoverFromFile(projectId: Long, source: File): String {
+        val dest = coverFile(projectId)
+        PhotoProcessor.processToJpeg(source, dest)
+        return dest.name
+    }
+
+    fun importCoverFromUri(projectId: Long, uri: Uri): String {
+        val dest = coverFile(projectId)
+        val temp = File(cameraCacheDir(), "cover_${UUID.randomUUID()}.bin")
+        context.contentResolver.openInputStream(uri).use { input ->
+            requireNotNull(input) { "Unable to open cover photo URI" }
+            temp.outputStream().use { output -> input.copyTo(output) }
+        }
+        try {
+            PhotoProcessor.processToJpeg(temp, dest)
+        } finally {
+            temp.delete()
+        }
+        return dest.name
     }
 
     fun importLogo(uri: Uri): File {

@@ -48,6 +48,8 @@ class PhotoMarkupTest {
         assertThat(decoded).hasSize(2)
         assertThat(decoded[0]).isInstanceOf(MarkupAnnotation.Oval::class.java)
         assertThat((decoded[1] as MarkupAnnotation.TextCallout).text).isEqualTo("NW")
+        assertThat(decoded[0].id).isEqualTo(annotations[0].id)
+        assertThat(decoded[1].id).isEqualTo(annotations[1].id)
 
         val dir = File(System.getProperty("java.io.tmpdir"), "fieldpunch-markup").apply { mkdirs() }
         val source = File(dir, "source.jpg")
@@ -60,5 +62,34 @@ class PhotoMarkupTest {
         assertThat(dest.exists()).isTrue()
         assertThat(dest.length()).isGreaterThan(0L)
         dir.deleteRecursively()
+    }
+
+    @Test
+    fun hitTestMoveDeleteAndFlattenKeepObjectMarkupConsistent() {
+        val oval = MarkupAnnotation.Oval(MarkupColors.red, 0.2f, 0.2f, 0.5f, 0.5f, id = "oval-1")
+        val text = MarkupAnnotation.TextCallout(MarkupColors.blue, 0.6f, 0.1f, "Issue", id = "text-1")
+        val annotations = listOf(oval, text)
+
+        assertThat(MarkupEditor.hitTest(annotations, 0.35f, 0.35f)?.id).isEqualTo("oval-1")
+        assertThat(MarkupEditor.hitTest(annotations, 0.62f, 0.12f)?.id).isEqualTo("text-1")
+        assertThat(MarkupEditor.hitTest(annotations, 0.95f, 0.95f)).isNull()
+
+        val moved = MarkupEditor.move(oval, 0.1f, 0.05f) as MarkupAnnotation.Oval
+        assertThat(moved.left).isWithin(0.0001f).of(0.3f)
+        assertThat(moved.top).isWithin(0.0001f).of(0.25f)
+        assertThat(moved.id).isEqualTo("oval-1")
+
+        val remaining = MarkupEditor.delete(annotations, "oval-1")
+        assertThat(remaining.map { it.id }).containsExactly("text-1")
+
+        val source = Bitmap.createBitmap(200, 200, Bitmap.Config.ARGB_8888)
+        source.eraseColor(Color.WHITE)
+        val flattened = PhotoMarkup.flatten(source, remaining)
+        val changed = (0 until 200).any { x ->
+            (0 until 200).any { y -> flattened.getPixel(x, y) != Color.WHITE }
+        }
+        assertThat(changed).isTrue()
+        source.recycle()
+        flattened.recycle()
     }
 }

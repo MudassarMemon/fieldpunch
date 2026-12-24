@@ -9,6 +9,7 @@ import com.fieldpunch.app.data.capture.CaptureSessionStore
 import com.fieldpunch.app.data.files.PhotoStorage
 import com.fieldpunch.app.data.markup.MarkupAnnotation
 import com.fieldpunch.app.data.markup.MarkupColors
+import com.fieldpunch.app.data.markup.MarkupEditor
 import com.fieldpunch.app.data.markup.MarkupPoint
 import com.fieldpunch.app.data.markup.MarkupTool
 import com.fieldpunch.app.data.markup.PhotoMarkup
@@ -22,9 +23,11 @@ import java.io.File
 data class PhotoMarkupUi(
     val image: ImageBitmap? = null,
     val annotations: List<MarkupAnnotation> = emptyList(),
-    val tool: MarkupTool = MarkupTool.OVAL,
+    val tool: MarkupTool = MarkupTool.FREEHAND,
     val color: Int = MarkupColors.red,
-    val textDraft: String = "Issue",
+    val selectedId: String? = null,
+    val editingTextId: String? = null,
+    val textDraft: String = "",
     val sessionIndex: Int = 0,
     val sessionCount: Int = 0,
     val savedPhoto: Boolean = false,
@@ -38,8 +41,14 @@ class PhotoMarkupViewModel(
     private val session: CaptureSessionStore,
     private val photoId: Long,
     startIndex: Int,
+    private val sessionPhotoId: String = "",
 ) : ViewModel() {
-    private val _ui = MutableStateFlow(PhotoMarkupUi(sessionIndex = startIndex, savedPhoto = photoId != 0L))
+    private val _ui = MutableStateFlow(
+        PhotoMarkupUi(
+            sessionIndex = startIndex,
+            savedPhoto = photoId != 0L,
+        ),
+    )
     val ui: StateFlow<PhotoMarkupUi> = _ui
     private var originalFile: File? = null
 
@@ -47,46 +56,95 @@ class PhotoMarkupViewModel(
         viewModelScope.launch { load() }
     }
 
-    fun setTool(tool: MarkupTool) = _ui.update { it.copy(tool = tool) }
+    fun setTool(tool: MarkupTool) = _ui.update { it.copy(tool = tool, selectedId = if (tool == MarkupTool.SELECT) it.selectedId else null) }
     fun setColor(color: Int) = _ui.update { it.copy(color = color) }
     fun setTextDraft(value: String) = _ui.update { it.copy(textDraft = value) }
 
     fun undo() {
         _ui.update { state ->
-            if (state.annotations.isEmpty()) state else state.copy(annotations = state.annotations.dropLast(1))
+            if (state.annotations.isEmpty()) state else state.copy(annotations = state.annotations.dropLast(1), selectedId = null)
         }
     }
 
-    fun clear() = _ui.update { it.copy(annotations = emptyList()) }
+    fun clear() = _ui.update { it.copy(annotations = emptyList(), selectedId = null, editingTextId = null) }
 
     fun addAnnotation(annotation: MarkupAnnotation) {
-        _ui.update { it.copy(annotations = it.annotations + annotation) }
+        _ui.update { it.copy(annotations = it.annotations + annotation, selectedId = annotation.id) }
     }
 
-    fun addTextAt(x: Float, y: Float) {
-        val text = _ui.value.textDraft.ifBlank { "Issue" }
-        addAnnotation(MarkupAnnotation.TextCallout(_ui.value.color, x, y, text))
+    fun tapAt(x: Float, y: Float) {
+        val state = _ui.value
+        val hit = MarkupEditor.hitTest(state.annotations, x, y)
+        if (hit != null) {
+            if (hit is MarkupAnnotation.TextCallout && state.selectedId == hit.id) {
+                _ui.update { it.copy(editingTextId = hit.id, textDraft = hit.text, selectedId = hit.id) }
+            } else {
+                _ui.update { it.copy(selectedId = hit.id, editingTextId = null) }
+            }
+            return
+        }
+        if (state.tool == MarkupTool.TEXT) {
+            val annotation = MarkupAnnotation.TextCallout(state.color, x, y, "Text")
+            _ui.update {
+                it.copy(
+                    annotations = it.annotations + annotation,
+                    selectedId = annotation.id,
+                    editingTextId = annotation.id,
+                    textDraft = "Text",
+                )
+            }
+        } else {
+            _ui.update { it.copy(selectedId = null, editingTextId = null) }
+        }
     }
 
-    fun skipMarkup(onSessionFinished: () -> Unit, onSavedPhoto: () -> Unit) {
-        persistCurrent(flatten = false, onSessionFinished, onSavedPhoto)
+    fun moveSelected(dx: Float, dy: Float) {
+        val selectedId = _ui.value.selectedId ?: return
+        _ui.update { state ->
+            val current = state.annotations.firstOrNull { it.id == selectedId } ?: return@update state
+            state.copy(annotations = MarkupEditor.replace(state.annotations, MarkupEditor.move(current, dx, dy)))
+        }
     }
 
-    fun saveMarkup(onSessionFinished: () -> Unit, onSavedPhoto: () -> Unit) {
-        persistCurrent(flatten = true, onSessionFinished, onSavedPhoto)
+    fun deleteSelected() {
+        val selectedId = _ui.value.selectedId ?: return
+        _ui.update {
+            it.copy(
+                annotations = MarkupEditor.delete(it.annotations, selectedId),
+                selectedId = null,
+                editingTextId = null,
+            )
+        }
     }
 
-    private fun persistCurrent(flatten: Boolean, onSessionFinished: () -> Unit, onSavedPhoto: () -> Unit) {
+    fun commitTextEdit() {
+        val editingId = _ui.value.editingTextId ?: return
+        val text = _ui.value.textDraft.ifBlank { "Text" }
+        _ui.update { state ->
+            val current = state.annotations.firstOrNull { it.id == editingId } as? MarkupAnnotation.TextCallout
+                ?: return@update state.copy(editingTextId = null)
+            state.copy(
+                annotations = MarkupEditor.replace(state.annotations, current.copy(text = text)),
+                editingTextId = null,
+            )
+        }
+    }
+
+    fun saveMarkup(onDone: () -> Unit) {
+        persistCurrent(onDone)
+    }
+
+    private fun persistCurrent(onDone: () -> Unit) {
         viewModelScope.launch {
             try {
-                val annotations = if (flatten) _ui.value.annotations else emptyList()
+                commitTextEdit()
+                val annotations = _ui.value.annotations
                 if (photoId != 0L) {
                     repository.applyMarkup(photoId, annotations)
-                    onSavedPhoto()
+                    onDone()
                     return@launch
                 }
-                val index = _ui.value.sessionIndex
-                val photo = session.photos.getOrNull(index) ?: error("Photo missing from capture session")
+                val photo = currentSessionPhoto() ?: error("Photo missing from capture session")
                 photo.markup = annotations
                 if (annotations.isNotEmpty()) {
                     val flattened = photoStorage.newSessionFile()
@@ -95,17 +153,19 @@ class PhotoMarkupViewModel(
                 } else {
                     photo.displayFile = photo.originalFile
                 }
-                if (index + 1 < session.photos.size) {
-                    _ui.update { it.copy(sessionIndex = index + 1, annotations = emptyList()) }
-                    load()
-                } else {
-                    onSessionFinished()
-                }
+                onDone()
             } catch (t: Throwable) {
                 _ui.update { it.copy(error = t.message ?: "Unable to save markup") }
             }
         }
     }
+
+    private fun currentSessionPhoto() =
+        if (sessionPhotoId.isNotBlank()) {
+            session.photos.firstOrNull { it.id == sessionPhotoId }
+        } else {
+            session.photos.getOrNull(_ui.value.sessionIndex)
+        }
 
     private suspend fun load() {
         if (photoId != 0L) {
@@ -126,8 +186,7 @@ class PhotoMarkupViewModel(
             }
             return
         }
-        val index = _ui.value.sessionIndex
-        val photo = session.photos.getOrNull(index)
+        val photo = currentSessionPhoto()
         if (photo == null) {
             _ui.update { it.copy(error = "No captured photo to mark up") }
             return
@@ -139,7 +198,6 @@ class PhotoMarkupViewModel(
                 image = bitmap?.asImageBitmap(),
                 annotations = photo.markup,
                 sessionCount = session.photos.size,
-                sessionIndex = index,
             )
         }
     }
@@ -163,5 +221,5 @@ fun markupFromDrag(
     )
     MarkupTool.ARROW -> MarkupAnnotation.Arrow(color, startX, startY, endX, endY)
     MarkupTool.FREEHAND -> if (freehand.size >= 2) MarkupAnnotation.Freehand(color, freehand) else null
-    MarkupTool.TEXT -> null
+    MarkupTool.TEXT, MarkupTool.SELECT -> null
 }

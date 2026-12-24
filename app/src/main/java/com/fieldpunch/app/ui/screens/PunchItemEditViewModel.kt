@@ -3,6 +3,7 @@ package com.fieldpunch.app.ui.screens
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.fieldpunch.app.data.capture.CaptureSessionStore
+import com.fieldpunch.app.data.capture.SessionPhoto
 import com.fieldpunch.app.data.db.PhotoEntity
 import com.fieldpunch.app.data.db.PunchItemSubcontractorEntity
 import com.fieldpunch.app.data.db.PunchUpdateWithPhotos
@@ -36,6 +37,7 @@ data class PunchItemFormState(
     val createdAt: Long? = null,
     val updatedAt: Long? = null,
     val photos: List<PhotoEntity> = emptyList(),
+    val sessionPhotos: List<SessionPhoto> = emptyList(),
     val updates: List<PunchUpdateWithPhotos> = emptyList(),
     val pendingTag: PhotoTag = PhotoTag.ISSUE,
     val pendingCaption: String = "",
@@ -60,6 +62,7 @@ class PunchItemEditViewModel(
             projectId = projectId,
             loaded = itemId == 0L,
             sessionPhotoCount = if (itemId == 0L) session.photos.size else 0,
+            sessionPhotos = if (itemId == 0L) session.photos.toList() else emptyList(),
             status = PunchStatus.OPEN,
         ),
     )
@@ -100,16 +103,44 @@ class PunchItemEditViewModel(
                     observeUpdates(item.id)
                     observeSubs(item.id)
                 }
+            } else {
+                refreshSessionPhotos()
             }
         }
     }
 
     fun update(transform: (PunchItemFormState) -> PunchItemFormState) {
         _state.update(transform)
+        if (_state.value.itemId == 0L) session.dirtyDetails = hasEnteredDetails()
         scheduleAutosave()
     }
 
     fun photoFile(photo: PhotoEntity): File = photoStorage.photoFile(photo.projectId, photo.fileName)
+
+    fun refreshSessionPhotos() {
+        if (_state.value.itemId != 0L) return
+        _state.update {
+            it.copy(
+                sessionPhotos = session.photos.toList(),
+                sessionPhotoCount = session.photos.size,
+            )
+        }
+    }
+
+    fun hasUnsavedCreation(): Boolean {
+        if (_state.value.itemId != 0L) return false
+        return session.photos.isNotEmpty() || hasEnteredDetails()
+    }
+
+    fun discardCreation() {
+        session.photos.clear()
+        session.dirtyDetails = false
+    }
+
+    fun deleteSessionPhoto(id: String) {
+        session.photos.removeAll { it.id == id }
+        refreshSessionPhotos()
+    }
 
     fun toggleTrade(name: String) {
         update { state ->
@@ -136,6 +167,7 @@ class PunchItemEditViewModel(
                     selectedTrades = (it.selectedTrades + saved).distinct(),
                 )
             }
+            if (_state.value.itemId == 0L) session.dirtyDetails = true
             scheduleAutosave()
         }
     }
@@ -149,6 +181,7 @@ class PunchItemEditViewModel(
                     selectedSubs = (it.selectedSubs + saved).distinct(),
                 )
             }
+            if (_state.value.itemId == 0L) session.dirtyDetails = true
             scheduleAutosave()
         }
     }
@@ -174,8 +207,20 @@ class PunchItemEditViewModel(
     fun save(onSaved: (Long) -> Unit) {
         viewModelScope.launch {
             try {
-                val id = ensureItemSaved()
-                _state.update { it.copy(savedMessage = "Saved", error = null) }
+                val current = _state.value
+                val toSave = if (current.itemId == 0L && current.status == PunchStatus.DRAFT) {
+                    current.copy(status = PunchStatus.OPEN)
+                } else {
+                    current
+                }
+                if (toSave.title.isBlank()) {
+                    _state.update { it.copy(error = "Title is required") }
+                    return@launch
+                }
+                val id = persist(toSave)
+                session.photos.clear()
+                session.dirtyDetails = false
+                _state.update { it.copy(savedMessage = "Saved", error = null, sessionPhotos = emptyList(), sessionPhotoCount = 0) }
                 onSaved(id)
             } catch (t: Throwable) {
                 _state.update { it.copy(error = t.message ?: "Unable to save item") }
@@ -188,8 +233,11 @@ class PunchItemEditViewModel(
             try {
                 val current = _state.value
                 val title = current.title.ifBlank { FieldPunchRepository.defaultDraftTitle() }
+                val draft = current.copy(title = title, status = PunchStatus.DRAFT)
                 _state.update { it.copy(title = title, status = PunchStatus.DRAFT) }
-                val id = persist(_state.value.copy(title = title, status = PunchStatus.DRAFT))
+                val id = persist(draft)
+                session.photos.clear()
+                session.dirtyDetails = false
                 onSaved(id)
             } catch (t: Throwable) {
                 _state.update { it.copy(error = t.message ?: "Unable to save draft") }
@@ -200,7 +248,7 @@ class PunchItemEditViewModel(
     fun flushAutosave() {
         viewModelScope.launch {
             val current = _state.value
-            if (current.title.isNotBlank()) {
+            if (current.itemId != 0L && current.title.isNotBlank()) {
                 try {
                     persist(current)
                 } catch (_: Throwable) {
@@ -240,6 +288,7 @@ class PunchItemEditViewModel(
     fun deleteItem(onDeleted: () -> Unit) {
         val id = _state.value.itemId
         if (id == 0L) {
+            discardCreation()
             onDeleted()
             return
         }
@@ -247,6 +296,17 @@ class PunchItemEditViewModel(
             repository.deleteItem(id)
             onDeleted()
         }
+    }
+
+    private fun hasEnteredDetails(): Boolean {
+        val current = _state.value
+        return current.title.isNotBlank() ||
+            current.location.isNotBlank() ||
+            current.notes.isNotBlank() ||
+            current.selectedSubs.isNotEmpty() ||
+            current.dueDateEpochDay != null ||
+            current.selectedTrades != listOf("General") ||
+            current.priority != PunchPriority.MEDIUM
     }
 
     private fun scheduleAutosave() {
@@ -324,7 +384,7 @@ class PunchItemEditViewModel(
         walkPhotoIdsToClear.forEach { repository.deletePhoto(it) }
         session.photos.clear()
         sessionAttached = true
-        _state.update { it.copy(sessionPhotoCount = 0) }
+        _state.update { it.copy(sessionPhotoCount = 0, sessionPhotos = emptyList()) }
         refreshPhotos(itemId)
     }
 

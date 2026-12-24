@@ -6,6 +6,7 @@ import com.fieldpunch.app.data.db.PhotoEntity
 import com.fieldpunch.app.data.db.ProjectEntity
 import com.fieldpunch.app.data.db.PunchItemEntity
 import com.fieldpunch.app.data.db.StatusCounts
+import com.fieldpunch.app.data.files.PhotoStorage
 import com.fieldpunch.app.data.model.PunchPriority
 import com.fieldpunch.app.data.model.PunchStatus
 import com.fieldpunch.app.data.repo.FieldPunchRepository
@@ -13,23 +14,32 @@ import com.fieldpunch.app.export.ExportArtifact
 import com.fieldpunch.app.export.ExportKind
 import com.fieldpunch.app.export.ExportService
 import com.fieldpunch.app.export.pdf.PdfExportOptions
+import com.fieldpunch.app.ui.PunchGroupBy
+import com.fieldpunch.app.ui.PunchListGroup
+import com.fieldpunch.app.ui.PunchListGrouping
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.io.File
 
 data class ItemFilters(
     val query: String = "",
     val status: PunchStatus? = null,
     val trade: String? = null,
     val priority: PunchPriority? = null,
-)
+    val groupBy: PunchGroupBy = PunchGroupBy.NONE,
+) {
+    val hasActiveFilters: Boolean
+        get() = status != null || trade != null || priority != null || groupBy != PunchGroupBy.NONE
+}
 
 data class ProjectDetailUi(
     val project: ProjectEntity? = null,
     val items: List<PunchItemEntity> = emptyList(),
+    val groups: List<PunchListGroup> = emptyList(),
     val photos: List<PhotoEntity> = emptyList(),
     val counts: StatusCounts = StatusCounts(),
     val trades: List<String> = emptyList(),
@@ -42,6 +52,7 @@ data class ProjectDetailUi(
 class ProjectDetailViewModel(
     private val repository: FieldPunchRepository,
     private val exportService: ExportService,
+    private val photoStorage: PhotoStorage,
     private val projectId: Long,
 ) : ViewModel() {
     private val filters = MutableStateFlow(ItemFilters())
@@ -63,7 +74,7 @@ class ProjectDetailViewModel(
         lastExport,
     ) { quad, isExporting, error, artifact ->
         val filtered = quad.items.filter { item ->
-            val statusOk = quad.filters.status == null || item.status == quad.filters.status.name
+            val statusOk = quad.filters.status == null || PunchStatus.fromStorage(item.status) == quad.filters.status
             val tradeOk = quad.filters.trade == null ||
                 item.trade.split(",").map { it.trim() }.any { it == quad.filters.trade } ||
                 item.trade == quad.filters.trade
@@ -76,6 +87,7 @@ class ProjectDetailViewModel(
         ProjectDetailUi(
             project = quad.project,
             items = filtered,
+            groups = PunchListGrouping.group(filtered, quad.filters.groupBy),
             photos = quad.photos,
             counts = FieldPunchRepository.countsFor(quad.items),
             trades = quad.items.flatMap { it.trade.split(",").map { trade -> trade.trim() } }
@@ -93,6 +105,12 @@ class ProjectDetailViewModel(
         viewModelScope.launch { repository.cleanupProjectOrphans(projectId) }
     }
 
+    fun leadPhotoFile(itemId: Long, photos: List<PhotoEntity>): File? {
+        val photo = photos.filter { it.punchItemId == itemId && it.updateId == null }.minByOrNull { it.sortOrder }
+            ?: return null
+        return photoStorage.photoFile(photo.projectId, photo.fileName)
+    }
+
     fun setQuery(value: String) {
         filters.value = filters.value.copy(query = value)
     }
@@ -107,6 +125,10 @@ class ProjectDetailViewModel(
 
     fun setPriority(priority: PunchPriority?) {
         filters.value = filters.value.copy(priority = priority)
+    }
+
+    fun setGroupBy(groupBy: PunchGroupBy) {
+        filters.value = filters.value.copy(groupBy = groupBy)
     }
 
     fun cycleStatus(itemId: Long) {
