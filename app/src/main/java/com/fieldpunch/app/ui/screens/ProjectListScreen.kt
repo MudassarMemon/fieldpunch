@@ -164,7 +164,7 @@ private fun ProjectCard(
             }
             Spacer(Modifier.height(8.dp))
             Text(
-                "Open ${row.counts.open}  ·  In Progress ${row.counts.inProgress}  ·  Closed ${row.counts.closed}",
+                "Draft ${row.counts.draft}  ·  Open ${row.counts.open}  ·  Partial ${row.counts.partiallyCompleted}  ·  Closed ${row.counts.closed}",
                 style = MaterialTheme.typography.bodyMedium,
             )
             Spacer(Modifier.height(8.dp))

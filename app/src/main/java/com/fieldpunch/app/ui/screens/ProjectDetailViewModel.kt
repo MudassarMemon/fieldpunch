@@ -64,7 +64,9 @@ class ProjectDetailViewModel(
     ) { quad, isExporting, error, artifact ->
         val filtered = quad.items.filter { item ->
             val statusOk = quad.filters.status == null || item.status == quad.filters.status.name
-            val tradeOk = quad.filters.trade == null || item.trade == quad.filters.trade
+            val tradeOk = quad.filters.trade == null ||
+                item.trade.split(",").map { it.trim() }.any { it == quad.filters.trade } ||
+                item.trade == quad.filters.trade
             val priorityOk = quad.filters.priority == null || item.priority == quad.filters.priority.name
             val q = quad.filters.query.trim()
             val queryOk = q.isEmpty() || listOf(item.title, item.location, item.trade, item.assignee, item.notes)
@@ -76,7 +78,10 @@ class ProjectDetailViewModel(
             items = filtered,
             photos = quad.photos,
             counts = FieldPunchRepository.countsFor(quad.items),
-            trades = quad.items.map { it.trade }.distinct().sorted(),
+            trades = quad.items.flatMap { it.trade.split(",").map { trade -> trade.trim() } }
+                .filter { it.isNotBlank() }
+                .distinct()
+                .sorted(),
             filters = quad.filters,
             exporting = isExporting,
             exportError = error,

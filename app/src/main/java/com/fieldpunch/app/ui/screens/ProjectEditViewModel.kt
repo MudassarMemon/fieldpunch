@@ -2,6 +2,7 @@ package com.fieldpunch.app.ui.screens
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.fieldpunch.app.data.model.ConstructionTrades
 import com.fieldpunch.app.data.repo.FieldPunchRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -15,6 +16,8 @@ data class ProjectFormState(
     val clientName: String = "",
     val projectCode: String = "",
     val notes: String = "",
+    val trades: List<String> = ConstructionTrades.seeded,
+    val subcontractors: List<String> = emptyList(),
     val loaded: Boolean = false,
     val error: String? = null,
     val saving: Boolean = false,
@@ -41,6 +44,8 @@ class ProjectEditViewModel(
                         clientName = project.clientName,
                         projectCode = project.projectCode,
                         notes = project.notes,
+                        trades = repository.getProjectTrades(project.id),
+                        subcontractors = repository.getProjectSubcontractors(project.id),
                         loaded = true,
                     )
                 }
@@ -50,6 +55,58 @@ class ProjectEditViewModel(
 
     fun update(transform: (ProjectFormState) -> ProjectFormState) {
         _state.update(transform)
+    }
+
+    fun addTrade(name: String) {
+        val trimmed = name.trim()
+        if (trimmed.isBlank()) return
+        val id = _state.value.id
+        if (id == 0L) {
+            _state.update { it.copy(trades = (it.trades + trimmed).distinct()) }
+        } else {
+            viewModelScope.launch {
+                repository.addProjectTrade(id, trimmed)
+                _state.update { it.copy(trades = repository.getProjectTrades(id)) }
+            }
+        }
+    }
+
+    fun addSubcontractor(name: String) {
+        val trimmed = name.trim()
+        if (trimmed.isBlank()) return
+        val id = _state.value.id
+        if (id == 0L) {
+            _state.update { it.copy(subcontractors = (it.subcontractors + trimmed).distinct()) }
+        } else {
+            viewModelScope.launch {
+                repository.addProjectSubcontractor(id, trimmed)
+                _state.update { it.copy(subcontractors = repository.getProjectSubcontractors(id)) }
+            }
+        }
+    }
+
+    fun removeTrade(name: String) {
+        val id = _state.value.id
+        if (id == 0L) {
+            _state.update { it.copy(trades = it.trades - name) }
+        } else {
+            viewModelScope.launch {
+                repository.removeProjectTrade(id, name)
+                _state.update { it.copy(trades = repository.getProjectTrades(id)) }
+            }
+        }
+    }
+
+    fun removeSubcontractor(name: String) {
+        val id = _state.value.id
+        if (id == 0L) {
+            _state.update { it.copy(subcontractors = it.subcontractors - name) }
+        } else {
+            viewModelScope.launch {
+                repository.removeProjectSubcontractor(id, name)
+                _state.update { it.copy(subcontractors = repository.getProjectSubcontractors(id)) }
+            }
+        }
     }
 
     fun save(onSaved: (Long) -> Unit) {
@@ -68,6 +125,8 @@ class ProjectEditViewModel(
                         clientName = current.clientName,
                         projectCode = current.projectCode,
                         notes = current.notes,
+                        trades = current.trades,
+                        subcontractors = current.subcontractors,
                     )
                 } else {
                     val existing = repository.getProject(current.id) ?: error("Project not found")

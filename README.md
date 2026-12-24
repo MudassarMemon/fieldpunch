@@ -1,6 +1,6 @@
 # FieldPunch
 
-Offline-first Android MVP for construction punch lists and jobsite photo PDF reports.
+Offline-first Android app for construction punch lists and jobsite photo PDF reports, with a photo-first field workflow.
 
 FieldPunch keeps every project, punch item, photo, and export on the device. There is no account, cloud sync, backend, analytics SDK, or watermark.
 
@@ -43,6 +43,8 @@ Photos are stored in `filesDir/projects/<projectId>/photos/` and are never writt
 ## First-run check
 
 1. Open the app and tap **Load Sample Jobsite Project**.
-2. Open a punch item, add a camera or gallery photo, and change status from the list.
-3. Export a PDF and CSV, then Share or Save to Device.
-4. Set company name, inspector, and logo in Settings and export the PDF again.
+2. Inside a project, tap **+** to capture photos first, optionally mark them up, then Save Draft or fill details.
+3. Use **Quick Photo Walk** to queue uncategorized photos, then convert or attach them.
+4. Assign multiple trades and subcontractors, cross off one sub, and add a re-walk note.
+5. Export a PDF and CSV, then Share or Save to Device.
+6. Set company name, inspector, and logo in Settings and export the PDF again.

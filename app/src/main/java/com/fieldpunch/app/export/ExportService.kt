@@ -58,13 +58,15 @@ class ExportService(
 
     suspend fun exportCsv(projectId: Long, options: PdfExportOptions): ExportArtifact {
         val project = repository.getProject(projectId) ?: error("Project not found")
-        val items = repository.getItems(projectId).filter { item ->
-            val statusOk = !options.openAndInProgressOnly || item.status != "CLOSED"
-            val tradeOk = options.tradeFilter.isNullOrBlank() || item.trade == options.tradeFilter
-            statusOk && tradeOk
+        val detailed = repository.getItemsWithPhotos(projectId).filter { row ->
+            PdfReportExporter.matchesFilters(row, options)
         }
-        val photos = repository.getPhotosForProject(projectId).groupBy { it.punchItemId }
-        val csv = CsvExporter.export(project, items, photos)
+        val items = detailed.map { it.item }
+        val photos = detailed.associate { it.item.id to it.photos }
+        val trades = detailed.associate { it.item.id to it.trades }
+        val subs = detailed.associate { it.item.id to it.subcontractors }
+        val updates = detailed.associate { it.item.id to it.updates.size }
+        val csv = CsvExporter.export(project, items, photos, trades, subs, updates)
         val file = uniqueExportFile(project, "csv")
         file.writeText(csv, Charsets.UTF_8)
         return ExportArtifact(file = file, mimeType = "text/csv", displayName = file.name)

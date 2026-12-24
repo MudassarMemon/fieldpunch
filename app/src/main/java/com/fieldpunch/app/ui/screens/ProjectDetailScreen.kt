@@ -65,6 +65,8 @@ fun ProjectDetailScreen(
     onEditProject: () -> Unit,
     onAddItem: () -> Unit,
     onOpenItem: (Long) -> Unit,
+    onOpenWalkPhotos: () -> Unit,
+    onStartWalk: () -> Unit,
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -125,9 +127,19 @@ fun ProjectDetailScreen(
                         style = MaterialTheme.typography.bodySmall,
                     )
                     Spacer(Modifier.height(8.dp))
-                    Text("Open ${ui.counts.open}  ·  In Progress ${ui.counts.inProgress}  ·  Closed ${ui.counts.closed}")
+                    Text("Draft ${ui.counts.draft}  ·  Open ${ui.counts.open}  ·  In Progress ${ui.counts.inProgress}")
+                    Text("Partial ${ui.counts.partiallyCompleted}  ·  Closed ${ui.counts.closed}")
                     LinearProgressIndicator(progress = { ui.counts.completionFraction }, modifier = Modifier.fillMaxWidth())
                     Spacer(Modifier.height(12.dp))
+                    Button(onClick = onStartWalk, modifier = Modifier.fillMaxWidth()) {
+                        Text("Quick Photo Walk")
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Button(onClick = onOpenWalkPhotos, modifier = Modifier.fillMaxWidth()) {
+                        val walkCount = ui.photos.count { it.isWalkPhoto && it.punchItemId == null }
+                        Text("Walk Photos ($walkCount)")
+                    }
+                    Spacer(Modifier.height(8.dp))
                     Button(onClick = { showExport = true }, modifier = Modifier.fillMaxWidth()) {
                         Text("Export PDF or CSV")
                     }
@@ -283,6 +295,7 @@ private fun PunchItemCard(
                         "${PunchPriority.fromStorage(item.priority).label}  ·  ${item.assignee.ifBlank { "Unassigned" }}  ·  ${Formatters.epochDay(item.dueDateEpochDay)}",
                         style = MaterialTheme.typography.bodySmall,
                     )
+                    Text(PunchStatus.fromStorage(item.status).label, style = MaterialTheme.typography.labelMedium)
                     Text("$photoCount photos", style = MaterialTheme.typography.labelMedium)
                 }
                 IconButton(onClick = onDelete) {
@@ -308,6 +321,7 @@ private fun ExportOptionsDialog(
     onExport: (ExportKind, PdfExportOptions) -> Unit,
 ) {
     var openOnly by remember { mutableStateOf(false) }
+    var includeDrafts by remember { mutableStateOf(true) }
     var trade by remember { mutableStateOf<String?>(null) }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -319,6 +333,11 @@ private fun ExportOptionsDialog(
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(selected = !openOnly, onClick = { openOnly = false }, label = { Text("All items") })
                     FilterChip(selected = openOnly, onClick = { openOnly = true }, label = { Text("Open & In Progress") })
+                }
+                Spacer(Modifier.height(8.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = includeDrafts, onClick = { includeDrafts = true }, label = { Text("Include drafts") })
+                    FilterChip(selected = !includeDrafts, onClick = { includeDrafts = false }, label = { Text("Hide drafts") })
                 }
                 Spacer(Modifier.height(8.dp))
                 Text("Trade filter")
@@ -335,14 +354,14 @@ private fun ExportOptionsDialog(
         confirmButton = {
             TextButton(
                 enabled = !exporting,
-                onClick = { onExport(ExportKind.PDF, PdfExportOptions(openOnly, trade)) },
+                onClick = { onExport(ExportKind.PDF, PdfExportOptions(openOnly, includeDrafts, trade)) },
             ) { Text("PDF Report") }
         },
         dismissButton = {
             Row {
                 TextButton(
                     enabled = !exporting,
-                    onClick = { onExport(ExportKind.CSV, PdfExportOptions(openOnly, trade)) },
+                    onClick = { onExport(ExportKind.CSV, PdfExportOptions(openOnly, includeDrafts, trade)) },
                 ) { Text("CSV") }
                 TextButton(onClick = onDismiss) { Text("Cancel") }
             }

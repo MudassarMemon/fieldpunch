@@ -38,6 +38,7 @@ import com.fieldpunch.app.data.model.PhotoTag
 fun PhotoPreviewScreen(
     viewModel: PhotoPreviewViewModel,
     onBack: () -> Unit,
+    onMarkup: (Long) -> Unit,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     var confirmDelete by remember { mutableStateOf(false) }
@@ -81,7 +82,7 @@ fun PhotoPreviewScreen(
                 )
                 else -> Text("Unable to load photo", color = Color.White)
             }
-            state.photo?.caption?.takeIf { it.isNotBlank() }?.let { caption ->
+            state.photo?.let { photo ->
                 Column(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
@@ -89,7 +90,17 @@ fun PhotoPreviewScreen(
                         .background(Color(0x99000000))
                         .padding(16.dp),
                 ) {
-                    Text(caption, color = Color.White)
+                    if (photo.caption.isNotBlank()) Text(photo.caption, color = Color.White)
+                    Text(
+                        com.fieldpunch.app.data.model.PhotoMetadata(
+                            photo.capturedAtMillis,
+                            photo.latitude,
+                            photo.longitude,
+                            photo.compassHeadingDegrees,
+                        ).summary(),
+                        color = Color.White,
+                    )
+                    TextButton(onClick = { onMarkup(photo.id) }) { Text("Mark up photo") }
                 }
             }
         }

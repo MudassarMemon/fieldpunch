@@ -1,11 +1,12 @@
 package com.fieldpunch.app.ui.screens
 
-import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.fieldpunch.app.data.capture.CaptureSessionStore
 import com.fieldpunch.app.data.db.PhotoEntity
+import com.fieldpunch.app.data.db.PunchItemSubcontractorEntity
+import com.fieldpunch.app.data.db.PunchUpdateWithPhotos
 import com.fieldpunch.app.data.files.PhotoStorage
-import com.fieldpunch.app.data.model.ConstructionTrades
 import com.fieldpunch.app.data.model.PhotoTag
 import com.fieldpunch.app.data.model.PunchPriority
 import com.fieldpunch.app.data.model.PunchStatus
@@ -23,19 +24,23 @@ data class PunchItemFormState(
     val projectId: Long = 0,
     val title: String = "",
     val location: String = "",
-    val trade: String = "General",
-    val customTrade: String = "",
-    val useCustomTrade: Boolean = false,
+    val selectedTrades: List<String> = listOf("General"),
+    val selectedSubs: List<String> = emptyList(),
+    val availableTrades: List<String> = emptyList(),
+    val availableSubs: List<String> = emptyList(),
+    val assignedSubs: List<PunchItemSubcontractorEntity> = emptyList(),
     val priority: PunchPriority = PunchPriority.MEDIUM,
     val status: PunchStatus = PunchStatus.OPEN,
-    val assignee: String = "",
     val dueDateEpochDay: Long? = null,
     val notes: String = "",
     val createdAt: Long? = null,
     val updatedAt: Long? = null,
     val photos: List<PhotoEntity> = emptyList(),
+    val updates: List<PunchUpdateWithPhotos> = emptyList(),
     val pendingTag: PhotoTag = PhotoTag.ISSUE,
     val pendingCaption: String = "",
+    val updateNote: String = "",
+    val sessionPhotoCount: Int = 0,
     val loaded: Boolean = false,
     val error: String? = null,
     val savedMessage: String? = null,
@@ -44,43 +49,56 @@ data class PunchItemFormState(
 class PunchItemEditViewModel(
     private val repository: FieldPunchRepository,
     private val photoStorage: PhotoStorage,
+    private val session: CaptureSessionStore,
     private val projectId: Long,
     itemId: Long,
+    private val walkPhotoIdsToClear: List<Long> = emptyList(),
 ) : ViewModel() {
     private val _state = MutableStateFlow(
-        PunchItemFormState(itemId = itemId, projectId = projectId, loaded = itemId == 0L),
+        PunchItemFormState(
+            itemId = itemId,
+            projectId = projectId,
+            loaded = itemId == 0L,
+            sessionPhotoCount = if (itemId == 0L) session.photos.size else 0,
+            status = PunchStatus.OPEN,
+        ),
     )
     val state: StateFlow<PunchItemFormState> = _state
     private var autosaveJob: Job? = null
     private var photoJob: Job? = null
+    private var sessionAttached = false
 
     init {
-        if (itemId != 0L) {
-            viewModelScope.launch {
+        viewModelScope.launch {
+            val trades = repository.getProjectTrades(projectId)
+            val subs = repository.getProjectSubcontractors(projectId)
+            _state.update { it.copy(availableTrades = trades, availableSubs = subs) }
+            if (itemId != 0L) {
                 val item = repository.getItem(itemId)
                 if (item == null) {
                     _state.update { it.copy(loaded = true, error = "Punch item not found") }
                 } else {
-                    val custom = item.trade !in ConstructionTrades.seeded
-                    _state.value = PunchItemFormState(
+                    _state.value = _state.value.copy(
                         itemId = item.id,
                         projectId = item.projectId,
                         title = item.title,
                         location = item.location,
-                        trade = if (custom) "General" else item.trade,
-                        customTrade = if (custom) item.trade else "",
-                        useCustomTrade = custom,
+                        selectedTrades = repository.getItemTrades(item.id).ifEmpty { listOf(item.trade) },
+                        selectedSubs = repository.getItemSubcontractors(item.id).map { it.subcontractorName },
+                        assignedSubs = repository.getItemSubcontractors(item.id),
                         priority = PunchPriority.fromStorage(item.priority),
                         status = PunchStatus.fromStorage(item.status),
-                        assignee = item.assignee,
                         dueDateEpochDay = item.dueDateEpochDay,
                         notes = item.notes,
                         createdAt = item.createdAt,
                         updatedAt = item.updatedAt,
                         photos = repository.getPhotosForItem(item.id),
+                        updates = repository.getUpdatesWithPhotos(item.id),
                         loaded = true,
                     )
                     observePhotos(item.id)
+                    observeUpdates(item.id)
+                    observeSubs(item.id)
                 }
             }
         }
@@ -93,7 +111,56 @@ class PunchItemEditViewModel(
 
     fun photoFile(photo: PhotoEntity): File = photoStorage.photoFile(photo.projectId, photo.fileName)
 
-    fun cameraCaptureFile(): File = photoStorage.newCameraCaptureFile()
+    fun toggleTrade(name: String) {
+        update { state ->
+            val next = state.selectedTrades.toMutableList()
+            if (!next.remove(name)) next += name
+            state.copy(selectedTrades = next.ifEmpty { listOf("General") })
+        }
+    }
+
+    fun toggleSub(name: String) {
+        update { state ->
+            val next = state.selectedSubs.toMutableList()
+            if (!next.remove(name)) next += name
+            state.copy(selectedSubs = next)
+        }
+    }
+
+    fun addTrade(name: String) {
+        viewModelScope.launch {
+            val saved = repository.addProjectTrade(projectId, name)
+            _state.update {
+                it.copy(
+                    availableTrades = (it.availableTrades + saved).distinct().sorted(),
+                    selectedTrades = (it.selectedTrades + saved).distinct(),
+                )
+            }
+            scheduleAutosave()
+        }
+    }
+
+    fun addSub(name: String) {
+        viewModelScope.launch {
+            val saved = repository.addProjectSubcontractor(projectId, name)
+            _state.update {
+                it.copy(
+                    availableSubs = (it.availableSubs + saved).distinct().sorted(),
+                    selectedSubs = (it.selectedSubs + saved).distinct(),
+                )
+            }
+            scheduleAutosave()
+        }
+    }
+
+    fun setSubCompleted(name: String, completed: Boolean) {
+        val itemId = _state.value.itemId
+        if (itemId == 0L) return
+        viewModelScope.launch {
+            repository.setSubcontractorCompleted(itemId, name, completed)
+            refreshItem(itemId)
+        }
+    }
 
     suspend fun ensureItemSaved(): Long {
         val current = _state.value
@@ -116,48 +183,49 @@ class PunchItemEditViewModel(
         }
     }
 
+    fun saveDraft(onSaved: (Long) -> Unit) {
+        viewModelScope.launch {
+            try {
+                val current = _state.value
+                val title = current.title.ifBlank { FieldPunchRepository.defaultDraftTitle() }
+                _state.update { it.copy(title = title, status = PunchStatus.DRAFT) }
+                val id = persist(_state.value.copy(title = title, status = PunchStatus.DRAFT))
+                onSaved(id)
+            } catch (t: Throwable) {
+                _state.update { it.copy(error = t.message ?: "Unable to save draft") }
+            }
+        }
+    }
+
     fun flushAutosave() {
         viewModelScope.launch {
             val current = _state.value
             if (current.title.isNotBlank()) {
-                runCatching { persist(current) }
-            }
-        }
-    }
-
-    fun addCapturedPhoto(file: File) {
-        viewModelScope.launch {
-            try {
-                val itemId = ensureItemSaved()
-                val current = _state.value
-                repository.addPhotoFromFile(projectId, itemId, file, current.pendingTag, current.pendingCaption)
-                file.delete()
-                refreshPhotos(itemId)
-            } catch (t: Throwable) {
-                _state.update { it.copy(error = t.message ?: "Unable to attach camera photo") }
-            }
-        }
-    }
-
-    fun addGalleryPhotos(uris: List<Uri>) {
-        viewModelScope.launch {
-            try {
-                val itemId = ensureItemSaved()
-                val current = _state.value
-                uris.forEach { uri ->
-                    repository.addPhotoFromUri(projectId, itemId, uri, current.pendingTag, current.pendingCaption)
+                try {
+                    persist(current)
+                } catch (_: Throwable) {
                 }
-                refreshPhotos(itemId)
-            } catch (t: Throwable) {
-                _state.update { it.copy(error = t.message ?: "Unable to attach gallery photos") }
             }
+        }
+    }
+
+    fun addUpdateNote() {
+        val itemId = _state.value.itemId
+        val note = _state.value.updateNote
+        if (itemId == 0L || note.isBlank()) {
+            _state.update { it.copy(error = "Save the item and enter a note first") }
+            return
+        }
+        viewModelScope.launch {
+            repository.addManualUpdate(itemId, note)
+            _state.update { it.copy(updateNote = "", updates = repository.getUpdatesWithPhotos(itemId)) }
         }
     }
 
     fun updatePhotoMeta(photo: PhotoEntity, tag: PhotoTag, caption: String) {
         viewModelScope.launch {
             repository.updatePhoto(photo.copy(tag = tag.name, caption = caption.trim()))
-            refreshPhotos(photo.punchItemId)
+            photo.punchItemId?.let { refreshPhotos(it) }
         }
     }
 
@@ -187,24 +255,28 @@ class PunchItemEditViewModel(
             delay(400)
             val current = _state.value
             if (current.itemId != 0L && current.title.isNotBlank()) {
-                runCatching { persist(current) }
+                try {
+                    persist(current)
+                } catch (_: Throwable) {
+                }
             }
         }
     }
 
     private suspend fun persist(current: PunchItemFormState): Long {
-        val trade = if (current.useCustomTrade) current.customTrade.trim().ifBlank { "General" } else current.trade
         val id = if (current.itemId == 0L) {
             repository.createItem(
                 projectId = projectId,
                 title = current.title,
                 location = current.location,
-                trade = trade,
+                trade = current.selectedTrades.firstOrNull() ?: "General",
                 priority = current.priority,
                 status = current.status,
-                assignee = current.assignee,
+                assignee = current.selectedSubs.firstOrNull().orEmpty(),
                 dueDateEpochDay = current.dueDateEpochDay,
                 notes = current.notes,
+                trades = current.selectedTrades,
+                subcontractors = current.selectedSubs,
             )
         } else {
             val existing = repository.getItem(current.itemId) ?: error("Punch item not found")
@@ -212,27 +284,48 @@ class PunchItemEditViewModel(
                 existing.copy(
                     title = current.title,
                     location = current.location,
-                    trade = trade,
+                    trade = current.selectedTrades.joinToString(", "),
                     priority = current.priority.name,
                     status = current.status.name,
-                    assignee = current.assignee,
+                    assignee = current.selectedSubs.joinToString(", "),
                     dueDateEpochDay = current.dueDateEpochDay,
                     notes = current.notes,
                 ),
+                trades = current.selectedTrades,
+                subcontractors = current.selectedSubs,
             )
             current.itemId
         }
+        attachSessionIfNeeded(id)
         val saved = repository.getItem(id)
         _state.update {
             it.copy(
                 itemId = id,
                 createdAt = saved?.createdAt ?: it.createdAt,
                 updatedAt = saved?.updatedAt ?: it.updatedAt,
+                assignedSubs = repository.getItemSubcontractors(id),
+                status = saved?.let { item -> PunchStatus.fromStorage(item.status) } ?: it.status,
                 error = null,
             )
         }
         if (photoJob == null) observePhotos(id)
+        observeUpdates(id)
+        observeSubs(id)
         return id
+    }
+
+    private suspend fun attachSessionIfNeeded(itemId: Long) {
+        if (sessionAttached) return
+        if (session.projectId != projectId || session.photos.isEmpty()) return
+        if (session.attachToItemId != null || session.rewalkUpdateForItemId != null) return
+        session.photos.forEach { photo ->
+            repository.attachSessionPhoto(projectId, itemId, photo, _state.value.pendingTag)
+        }
+        walkPhotoIdsToClear.forEach { repository.deletePhoto(it) }
+        session.photos.clear()
+        sessionAttached = true
+        _state.update { it.copy(sessionPhotoCount = 0) }
+        refreshPhotos(itemId)
     }
 
     private fun observePhotos(itemId: Long) {
@@ -244,7 +337,35 @@ class PunchItemEditViewModel(
         }
     }
 
+    private fun observeUpdates(itemId: Long) {
+        viewModelScope.launch {
+            repository.observeUpdates(itemId).collect {
+                _state.update { state -> state.copy(updates = repository.getUpdatesWithPhotos(itemId)) }
+            }
+        }
+    }
+
+    private fun observeSubs(itemId: Long) {
+        viewModelScope.launch {
+            repository.observeItemSubcontractors(itemId).collect { subs ->
+                _state.update { it.copy(assignedSubs = subs) }
+            }
+        }
+    }
+
     private suspend fun refreshPhotos(itemId: Long) {
         _state.update { it.copy(photos = repository.getPhotosForItem(itemId)) }
+    }
+
+    private suspend fun refreshItem(itemId: Long) {
+        val item = repository.getItem(itemId) ?: return
+        _state.update {
+            it.copy(
+                status = PunchStatus.fromStorage(item.status),
+                assignedSubs = repository.getItemSubcontractors(itemId),
+                updates = repository.getUpdatesWithPhotos(itemId),
+                updatedAt = item.updatedAt,
+            )
+        }
     }
 }

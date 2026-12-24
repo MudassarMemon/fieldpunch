@@ -4,9 +4,13 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.fieldpunch.app.data.db.FieldPunchDatabase
 import com.fieldpunch.app.data.files.PhotoStorage
+import com.fieldpunch.app.data.markup.MarkupAnnotation
+import com.fieldpunch.app.data.markup.MarkupColors
+import com.fieldpunch.app.data.model.PhotoMetadata
 import com.fieldpunch.app.data.model.PhotoTag
 import com.fieldpunch.app.data.model.PunchPriority
 import com.fieldpunch.app.data.model.PunchStatus
+import com.fieldpunch.app.data.model.UpdateKind
 import com.fieldpunch.app.data.repo.AppSettings
 import com.fieldpunch.app.data.repo.FieldPunchRepository
 import com.fieldpunch.app.data.sample.SamplePhotoFactory
@@ -65,8 +69,25 @@ class PdfReportExporterTest {
                 assignee = "Sub ${index + 1}",
                 dueDateEpochDay = 20_000L + index,
                 notes = "Notes for item ${index + 1}. Confirm the deficiency, photograph the condition, and close after reinspection.",
+                trades = listOf(if (index % 2 == 0) "Electrical" else "Plumbing", "General"),
+                subcontractors = listOf("Sub ${index + 1}", "Backup Sub"),
             )
-            repository.addGeneratedPhoto(projectId, itemId, PhotoTag.ISSUE, "Issue ${index + 1}") { dest ->
+            if (index == 0) {
+                repository.setSubcontractorCompleted(itemId, "Sub 1", true)
+                repository.addUpdate(itemId, UpdateKind.REWALK, "2 weeks later, still not addressed")
+            }
+            repository.addGeneratedPhoto(
+                projectId,
+                itemId,
+                PhotoTag.ISSUE,
+                "Issue ${index + 1}",
+                metadata = PhotoMetadata(1_700_000_000_000 + index, 45.5123, -122.6784, 315f),
+                markup = if (index == 0) {
+                    listOf(MarkupAnnotation.Oval(MarkupColors.red, 0.2f, 0.2f, 0.7f, 0.7f))
+                } else {
+                    emptyList()
+                },
+            ) { dest ->
                 SamplePhotoFactory.writeJobsitePhoto(dest, "Room ${100 + index}", "Issue", 0xFFB91C1C.toInt(), 800, 600)
             }
             repository.addGeneratedPhoto(projectId, itemId, PhotoTag.BEFORE, "Before ${index + 1}") { dest ->
@@ -78,6 +99,9 @@ class PdfReportExporterTest {
         val items = repository.getItemsWithPhotos(projectId)
         assertThat(items).hasSize(16)
         assertThat(items.all { it.photos.size >= 2 }).isTrue()
+        assertThat(items.first().trades).contains("General")
+        assertThat(items.first().updates).isNotEmpty()
+        assertThat(items.first().photos.first().compassHeadingDegrees).isEqualTo(315f)
 
         val exporter = PdfReportExporter { pid, fileName -> storage.photoFile(pid, fileName) }
         val output = ByteArrayOutputStream()

@@ -26,15 +26,42 @@ class PhotoStorage(private val context: Context) {
 
     fun newCameraCaptureFile(): File = File(cameraCacheDir(), "capture_${UUID.randomUUID()}.jpg")
 
+    fun sessionDir(): File = File(context.cacheDir, "session").apply { mkdirs() }
+
+    fun newSessionFile(): File = File(sessionDir(), "session_${UUID.randomUUID()}.jpg")
+
+    fun newPhotoFileName(): String = "${UUID.randomUUID()}.jpg"
+
     fun importFromFile(projectId: Long, source: File): String {
-        val fileName = "${UUID.randomUUID()}.jpg"
+        val fileName = newPhotoFileName()
         val dest = File(ensurePhotosDir(projectId), fileName)
         PhotoProcessor.processToJpeg(source, dest)
         return fileName
     }
 
+    fun importSessionFromFile(source: File): File {
+        val dest = newSessionFile()
+        PhotoProcessor.processToJpeg(source, dest)
+        return dest
+    }
+
+    fun importSessionFromUri(uri: Uri): File {
+        val dest = newSessionFile()
+        val temp = File(cameraCacheDir(), "import_${UUID.randomUUID()}.bin")
+        context.contentResolver.openInputStream(uri).use { input ->
+            requireNotNull(input) { "Unable to open photo URI" }
+            temp.outputStream().use { output -> input.copyTo(output) }
+        }
+        try {
+            PhotoProcessor.processToJpeg(temp, dest)
+        } finally {
+            temp.delete()
+        }
+        return dest
+    }
+
     fun importFromUri(projectId: Long, uri: Uri): String {
-        val fileName = "${UUID.randomUUID()}.jpg"
+        val fileName = newPhotoFileName()
         val dest = File(ensurePhotosDir(projectId), fileName)
         val temp = File(cameraCacheDir(), "import_${UUID.randomUUID()}.bin")
         context.contentResolver.openInputStream(uri).use { input ->
@@ -65,7 +92,7 @@ class PhotoStorage(private val context: Context) {
     }
 
     fun writeGeneratedJpeg(projectId: Long, writer: (File) -> Unit): String {
-        val fileName = "${UUID.randomUUID()}.jpg"
+        val fileName = newPhotoFileName()
         val dest = File(ensurePhotosDir(projectId), fileName)
         writer(dest)
         check(dest.exists() && dest.length() > 0L) { "Photo writer did not create ${dest.absolutePath}" }

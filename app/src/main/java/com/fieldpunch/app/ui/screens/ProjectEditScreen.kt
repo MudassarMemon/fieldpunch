@@ -1,6 +1,10 @@
 package com.fieldpunch.app.ui.screens
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -13,6 +17,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
@@ -30,7 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ProjectEditScreen(
     viewModel: ProjectEditViewModel,
@@ -40,11 +45,13 @@ fun ProjectEditScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     var confirmDelete by remember { mutableStateOf(false) }
+    var newTrade by remember { mutableStateOf("") }
+    var newSub by remember { mutableStateOf("") }
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(if (state.id == 0L) "New project" else "Edit project") },
+                title = { Text(if (state.id == 0L) "New project" else "Project config") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
@@ -97,6 +104,59 @@ fun ProjectEditScreen(
                 modifier = Modifier.fillMaxWidth(),
                 minLines = 3,
             )
+            Spacer(Modifier.height(20.dp))
+            Text("Project Config · Trades")
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                state.trades.forEach { trade ->
+                    FilterChip(
+                        selected = true,
+                        onClick = { viewModel.removeTrade(trade) },
+                        label = { Text("$trade  ×") },
+                    )
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = newTrade,
+                    onValueChange = { newTrade = it },
+                    label = { Text("+ Add new Trade") },
+                    modifier = Modifier.weight(1f),
+                    singleLine = true,
+                )
+                Button(onClick = {
+                    viewModel.addTrade(newTrade)
+                    newTrade = ""
+                }) { Text("Add") }
+            }
+            Spacer(Modifier.height(16.dp))
+            Text("Project Config · Subcontractors")
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                state.subcontractors.forEach { sub ->
+                    FilterChip(
+                        selected = true,
+                        onClick = { viewModel.removeSubcontractor(sub) },
+                        label = { Text("$sub  ×") },
+                    )
+                }
+            }
+            if (state.subcontractors.isEmpty()) {
+                Text("No subcontractors yet. Add the trades' companies used on this job.")
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = newSub,
+                    onValueChange = { newSub = it },
+                    label = { Text("+ Add new Subcontractor") },
+                    modifier = Modifier.weight(1f),
+                    singleLine = true,
+                )
+                Button(onClick = {
+                    viewModel.addSubcontractor(newSub)
+                    newSub = ""
+                }) { Text("Add") }
+            }
             state.error?.let {
                 Spacer(Modifier.height(8.dp))
                 Text(it, color = androidx.compose.material3.MaterialTheme.colorScheme.error)

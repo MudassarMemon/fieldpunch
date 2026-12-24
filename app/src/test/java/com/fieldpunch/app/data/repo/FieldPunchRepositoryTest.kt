@@ -2,11 +2,16 @@ package com.fieldpunch.app.data.repo
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.fieldpunch.app.data.capture.SessionPhoto
 import com.fieldpunch.app.data.db.FieldPunchDatabase
 import com.fieldpunch.app.data.files.PhotoStorage
+import com.fieldpunch.app.data.markup.MarkupAnnotation
+import com.fieldpunch.app.data.markup.MarkupColors
+import com.fieldpunch.app.data.model.PhotoMetadata
 import com.fieldpunch.app.data.model.PhotoTag
 import com.fieldpunch.app.data.model.PunchPriority
 import com.fieldpunch.app.data.model.PunchStatus
+import com.fieldpunch.app.data.model.UpdateKind
 import com.fieldpunch.app.data.sample.SamplePhotoFactory
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.test.runTest
@@ -16,6 +21,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
@@ -37,6 +43,7 @@ class FieldPunchRepositoryTest {
     fun tearDown() {
         db.close()
         storage.projectsRoot().deleteRecursively()
+        storage.sessionDir().deleteRecursively()
     }
 
     @Test
@@ -133,5 +140,138 @@ class FieldPunchRepositoryTest {
         val fileName = repository.getPhotosForItem(itemId).first().fileName
         repository.deleteItem(itemId)
         assertThat(storage.photoFile(projectId, fileName).exists()).isFalse()
+    }
+
+    @Test
+    fun multiTradeMultiSubAssignmentAndPerSubCheckoff() = runTest {
+        val projectId = repository.createProject("Trade job", "", "", "", "")
+        repository.addProjectSubcontractor(projectId, "Pacific Door")
+        repository.addProjectSubcontractor(projectId, "Willamette Millwork")
+        val itemId = repository.createItem(
+            projectId = projectId,
+            title = "Door binds",
+            location = "Exam 214",
+            trade = "Doors & Hardware",
+            priority = PunchPriority.HIGH,
+            status = PunchStatus.OPEN,
+            assignee = "Pacific Door",
+            dueDateEpochDay = null,
+            notes = "",
+            trades = listOf("Doors & Hardware", "Carpentry"),
+            subcontractors = listOf("Pacific Door", "Willamette Millwork"),
+        )
+        assertThat(repository.getItemTrades(itemId)).containsExactly("Carpentry", "Doors & Hardware")
+        assertThat(repository.getProjectTrades(projectId)).contains("Carpentry")
+        val assigned = repository.getItemSubcontractors(itemId)
+        assertThat(assigned.map { it.subcontractorName }).containsExactly("Pacific Door", "Willamette Millwork")
+
+        repository.setSubcontractorCompleted(itemId, "Pacific Door", true, now = 50L)
+        val after = repository.getItemSubcontractors(itemId)
+        assertThat(after.first { it.subcontractorName == "Pacific Door" }.isCompleted).isTrue()
+        assertThat(after.first { it.subcontractorName == "Pacific Door" }.completedAt).isEqualTo(50L)
+        assertThat(after.first { it.subcontractorName == "Willamette Millwork" }.isCompleted).isFalse()
+        assertThat(repository.getItem(itemId)!!.status).isEqualTo(PunchStatus.PARTIALLY_COMPLETED.name)
+        assertThat(FieldPunchRepository.partialCompletionLabel(after))
+            .isEqualTo("1/2 subs done — Willamette Millwork still open")
+        val history = repository.getUpdates(itemId)
+        assertThat(history.any { it.kind == UpdateKind.SUB_CHECKOFF.name }).isTrue()
+    }
+
+    @Test
+    fun draftAndOpenWorkflowSavesExpectedStatus() = runTest {
+        val projectId = repository.createProject("Draft job", "", "", "", "")
+        val draftId = repository.createItem(
+            projectId, FieldPunchRepository.defaultDraftTitle(1_700_000_000_000), "", "General",
+            PunchPriority.MEDIUM, PunchStatus.DRAFT, "", null, "",
+        )
+        val openId = repository.createItem(
+            projectId, "Open item", "Lobby", "General",
+            PunchPriority.MEDIUM, PunchStatus.OPEN, "", null, "",
+        )
+        assertThat(repository.getItem(draftId)!!.status).isEqualTo(PunchStatus.DRAFT.name)
+        assertThat(repository.getItem(openId)!!.status).isEqualTo(PunchStatus.OPEN.name)
+        assertThat(repository.statusCounts(projectId).draft).isEqualTo(1)
+        assertThat(repository.statusCounts(projectId).open).isEqualTo(1)
+    }
+
+    @Test
+    fun walkPhotoQueueConvertsAndAttaches() = runTest {
+        val projectId = repository.createProject("Walk job", "", "", "", "")
+        val walkA = repository.addGeneratedWalkPhoto(
+            projectId,
+            PhotoMetadata(10L, 45.5, -122.6, 315f),
+            "walk a",
+        ) { dest -> SamplePhotoFactory.writeJobsitePhoto(dest, "Walk", "A", 0xFFB45309.toInt()) }
+        val walkB = repository.addGeneratedWalkPhoto(
+            projectId,
+            PhotoMetadata(11L, 45.51, -122.61, 90f),
+            "walk b",
+        ) { dest -> SamplePhotoFactory.writeJobsitePhoto(dest, "Walk", "B", 0xFF1D4ED8.toInt()) }
+        assertThat(repository.getWalkPhotos(projectId)).hasSize(2)
+
+        val itemId = repository.convertWalkPhotosToItem(projectId, listOf(walkA), asDraft = true)
+        assertThat(repository.getItem(itemId)!!.status).isEqualTo(PunchStatus.DRAFT.name)
+        assertThat(repository.getPhotosForItem(itemId)).hasSize(1)
+        assertThat(repository.getWalkPhotos(projectId)).hasSize(1)
+
+        val existing = repository.createItem(
+            projectId, "Existing", "Lobby", "General", PunchPriority.LOW, PunchStatus.OPEN, "", null, "",
+        )
+        repository.attachWalkPhotosToItem(listOf(walkB), existing)
+        assertThat(repository.getPhotosForItem(existing)).hasSize(1)
+        assertThat(repository.getWalkPhotos(projectId)).isEmpty()
+    }
+
+    @Test
+    fun photoMetadataAndMarkupPersistWithHistory() = runTest {
+        val projectId = repository.createProject("Meta job", "", "", "", "")
+        val itemId = repository.createItem(
+            projectId, "Stain", "Corridor", "General", PunchPriority.MEDIUM, PunchStatus.OPEN, "", null, "",
+        )
+        val photoId = repository.addGeneratedPhoto(
+            projectId = projectId,
+            punchItemId = itemId,
+            tag = PhotoTag.ISSUE,
+            caption = "stain",
+            metadata = PhotoMetadata(99L, 45.5123, -122.6784, 315f),
+            markup = listOf(MarkupAnnotation.Oval(MarkupColors.red, 0.2f, 0.2f, 0.6f, 0.6f)),
+        ) { dest -> SamplePhotoFactory.writeJobsitePhoto(dest, "Corridor", "stain", 0xFFB91C1C.toInt()) }
+        val photo = repository.getPhoto(photoId)!!
+        assertThat(photo.capturedAtMillis).isEqualTo(99L)
+        assertThat(photo.latitude).isEqualTo(45.5123)
+        assertThat(photo.longitude).isEqualTo(-122.6784)
+        assertThat(photo.compassHeadingDegrees).isEqualTo(315f)
+        assertThat(photo.markupJson).contains("oval")
+        assertThat(photo.originalFileName).isNotEmpty()
+        assertThat(storage.photoFile(projectId, photo.fileName).exists()).isTrue()
+        assertThat(storage.photoFile(projectId, photo.originalFileName).exists()).isTrue()
+
+        repository.addManualUpdate(itemId, "2 weeks later, still not addressed", rewalk = true, now = 200L)
+        val updates = repository.getUpdates(itemId)
+        assertThat(updates.any { it.body.contains("still not addressed") }).isTrue()
+        assertThat(repository.getUpdateCount(itemId)).isGreaterThan(1)
+    }
+
+    @Test
+    fun draftFromSessionPhotosCreatesDraftItem() = runTest {
+        val projectId = repository.createProject("Session", "", "", "", "")
+        val file = storage.newSessionFile()
+        SamplePhotoFactory.writeJobsitePhoto(file, "Session", "shot", 0xFF1D4ED8.toInt())
+        val itemId = repository.createDraftFromPhotos(
+            projectId,
+            listOf(
+                SessionPhoto(
+                    originalFile = file,
+                    displayFile = file,
+                    metadata = PhotoMetadata(123L, 1.0, 2.0, 45f),
+                ),
+            ),
+        )
+        val item = repository.getItem(itemId)!!
+        assertThat(item.status).isEqualTo(PunchStatus.DRAFT.name)
+        assertThat(item.title).startsWith("Draft")
+        val photo = repository.getPhotosForItem(itemId).single()
+        assertThat(photo.compassHeadingDegrees).isEqualTo(45f)
+        assertThat(File(storage.photoFile(projectId, photo.fileName).absolutePath).exists()).isTrue()
     }
 }

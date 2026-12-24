@@ -36,8 +36,8 @@ class CsvExporterTest {
             location = "Lobby, east",
             trade = "Doors & Hardware",
             priority = "HIGH",
-            status = "OPEN",
-            assignee = "Pacific Door",
+            status = "PARTIALLY_COMPLETED",
+            assignee = "Pacific Door, Brightline",
             dueDateEpochDay = 20_000,
             notes = "Check latch\nand closer",
             createdAt = 1_700_000_000_000,
@@ -45,12 +45,42 @@ class CsvExporterTest {
         )
         val photos = mapOf(
             9L to listOf(
-                PhotoEntity(1, 1, 9, "a.jpg", "ISSUE", "one", 0, 1),
-                PhotoEntity(2, 1, 9, "b.jpg", "BEFORE", "two", 1, 1),
+                PhotoEntity(
+                    id = 1,
+                    projectId = 1,
+                    punchItemId = 9,
+                    fileName = "a.jpg",
+                    tag = "ISSUE",
+                    caption = "one",
+                    sortOrder = 0,
+                    createdAt = 1,
+                    capturedAtMillis = 1_700_000_000_000,
+                    latitude = 45.5123,
+                    longitude = -122.6784,
+                    compassHeadingDegrees = 315f,
+                    markupJson = "[{\"type\":\"oval\"}]",
+                ),
+                PhotoEntity(
+                    id = 2,
+                    projectId = 1,
+                    punchItemId = 9,
+                    fileName = "b.jpg",
+                    tag = "BEFORE",
+                    caption = "two",
+                    sortOrder = 1,
+                    createdAt = 1,
+                ),
+            ),
+        )
+        val trades = mapOf(9L to listOf("Doors & Hardware", "Carpentry"))
+        val subs = mapOf(
+            9L to listOf(
+                com.fieldpunch.app.data.db.PunchItemSubcontractorEntity(9, "Pacific Door", true, 10L),
+                com.fieldpunch.app.data.db.PunchItemSubcontractorEntity(9, "Brightline", false, null),
             ),
         )
 
-        val csv = CsvExporter.export(project, listOf(item), photos)
+        val csv = CsvExporter.export(project, listOf(item), photos, trades, subs, mapOf(9L to 3))
         val lines = csv.split("\r\n").filter { it.isNotEmpty() }
         assertThat(lines).hasSize(2)
         assertThat(lines[0]).isEqualTo(CsvExporter.HEADERS.joinToString(","))
@@ -65,9 +95,30 @@ class CsvExporterTest {
         assertThat(records[1][1]).isEqualTo("1")
         assertThat(records[1][2]).isEqualTo("Door \"A\" stuck")
         assertThat(records[1][3]).isEqualTo("Lobby, east")
+        assertThat(records[1][4]).isEqualTo("Doors & Hardware; Carpentry")
+        assertThat(records[1][6]).isEqualTo("Partially Completed")
+        assertThat(records[1][7]).isEqualTo("Pacific Door [done]; Brightline [open]")
         assertThat(records[1][9]).isEqualTo("Check latch\nand closer")
         assertThat(records[1][10]).isEqualTo("2")
+        assertThat(records[1][11]).contains("NW 315°")
+        assertThat(records[1][12]).isEqualTo("3")
         assertThat(parsed).isNotNull()
+    }
+
+    @Test
+    fun exportIncludesDraftStatus() {
+        val project = ProjectEntity(1, "Drafts", "", "", "", "", 1, 1)
+        val item = PunchItemEntity(
+            id = 2,
+            projectId = 1,
+            itemNumber = 1,
+            title = "Draft item",
+            status = "DRAFT",
+            createdAt = 1,
+            updatedAt = 1,
+        )
+        val csv = CsvExporter.export(project, listOf(item), emptyMap())
+        assertThat(csv).contains("Draft")
     }
 
     private fun parseCsv(text: String): List<List<String>> {

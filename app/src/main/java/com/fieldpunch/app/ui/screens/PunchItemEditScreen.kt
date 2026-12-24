@@ -1,11 +1,6 @@
 package com.fieldpunch.app.ui.screens
 
-import android.Manifest
-import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -25,13 +20,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
-import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -49,22 +41,24 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
-import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fieldpunch.app.data.db.PhotoEntity
-import com.fieldpunch.app.data.model.ConstructionTrades
+import com.fieldpunch.app.data.model.CompassHeading
+import com.fieldpunch.app.data.model.PhotoMetadata
 import com.fieldpunch.app.data.model.PhotoTag
 import com.fieldpunch.app.data.model.PunchPriority
 import com.fieldpunch.app.data.model.PunchStatus
+import com.fieldpunch.app.data.model.UpdateKind
+import com.fieldpunch.app.data.repo.FieldPunchRepository
 import com.fieldpunch.app.ui.Formatters
 import java.io.File
 import java.time.Instant
@@ -77,16 +71,17 @@ fun PunchItemEditScreen(
     viewModel: PunchItemEditViewModel,
     onBack: () -> Unit,
     onOpenPhoto: (Long) -> Unit,
+    onMarkupPhoto: (Long) -> Unit,
+    onAddPhotos: () -> Unit,
+    onAddRewalk: () -> Unit,
     onDeleted: () -> Unit,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    var tradeMenu by remember { mutableStateOf(false) }
     var showDatePicker by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
-    var captureFile by remember { mutableStateOf<File?>(null) }
-    var permissionMessage by remember { mutableStateOf<String?>(null) }
+    var tradePicker by remember { mutableStateOf(false) }
+    var subPicker by remember { mutableStateOf(false) }
     var editingPhoto by remember { mutableStateOf<PhotoEntity?>(null) }
 
     DisposableEffect(lifecycleOwner) {
@@ -97,38 +92,6 @@ fun PunchItemEditScreen(
         onDispose {
             viewModel.flushAutosave()
             lifecycleOwner.lifecycle.removeObserver(observer)
-        }
-    }
-
-    val takePicture = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { success ->
-        val file = captureFile
-        if (success && file != null && file.exists()) {
-            viewModel.addCapturedPhoto(file)
-        }
-    }
-    val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) {
-            val file = viewModel.cameraCaptureFile()
-            captureFile = file
-            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-            takePicture.launch(uri)
-        } else {
-            permissionMessage = "Camera permission is required to capture jobsite photos."
-        }
-    }
-    val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris ->
-        if (uris.isNotEmpty()) viewModel.addGalleryPhotos(uris)
-    }
-
-    fun launchCamera() {
-        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
-        if (granted) {
-            val file = viewModel.cameraCaptureFile()
-            captureFile = file
-            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-            takePicture.launch(uri)
-        } else {
-            cameraPermission.launch(Manifest.permission.CAMERA)
         }
     }
 
@@ -154,6 +117,10 @@ fun PunchItemEditScreen(
                 .padding(16.dp)
                 .verticalScroll(rememberScrollState()),
         ) {
+            if (state.sessionPhotoCount > 0) {
+                Text("${state.sessionPhotoCount} captured photo(s) will attach when you save.")
+                Spacer(Modifier.height(8.dp))
+            }
             OutlinedTextField(
                 value = state.title,
                 onValueChange = { value -> viewModel.update { it.copy(title = value, error = null) } },
@@ -168,44 +135,28 @@ fun PunchItemEditScreen(
                 modifier = Modifier.fillMaxWidth(),
             )
             Spacer(Modifier.height(12.dp))
-            ExposedDropdownMenuBox(expanded = tradeMenu, onExpandedChange = { tradeMenu = it }) {
-                OutlinedTextField(
-                    value = if (state.useCustomTrade) "Custom" else state.trade,
-                    onValueChange = {},
-                    readOnly = true,
-                    label = { Text("Trade") },
-                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(tradeMenu) },
-                    modifier = Modifier
-                        .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
-                        .fillMaxWidth(),
-                )
-                ExposedDropdownMenu(expanded = tradeMenu, onDismissRequest = { tradeMenu = false }) {
-                    ConstructionTrades.seeded.forEach { trade ->
-                        DropdownMenuItem(
-                            text = { Text(trade) },
-                            onClick = {
-                                viewModel.update { it.copy(trade = trade, useCustomTrade = false) }
-                                tradeMenu = false
-                            },
+            OutlinedButton(onClick = { tradePicker = true }, modifier = Modifier.fillMaxWidth()) {
+                Text("Trades: ${state.selectedTrades.joinToString(", ").ifBlank { "Select trades" }}")
+            }
+            Spacer(Modifier.height(12.dp))
+            OutlinedButton(onClick = { subPicker = true }, modifier = Modifier.fillMaxWidth()) {
+                Text("Subcontractors: ${state.selectedSubs.joinToString(", ").ifBlank { "Select subcontractors" }}")
+            }
+            if (state.assignedSubs.isNotEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                Text(FieldPunchRepository.partialCompletionLabel(state.assignedSubs), style = MaterialTheme.typography.bodyMedium)
+                state.assignedSubs.forEach { sub ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(
+                            checked = sub.isCompleted,
+                            onCheckedChange = { viewModel.setSubCompleted(sub.subcontractorName, it) },
+                        )
+                        Text(
+                            sub.subcontractorName,
+                            textDecoration = if (sub.isCompleted) TextDecoration.LineThrough else TextDecoration.None,
                         )
                     }
-                    DropdownMenuItem(
-                        text = { Text("Custom trade") },
-                        onClick = {
-                            viewModel.update { it.copy(useCustomTrade = true) }
-                            tradeMenu = false
-                        },
-                    )
                 }
-            }
-            if (state.useCustomTrade) {
-                Spacer(Modifier.height(12.dp))
-                OutlinedTextField(
-                    value = state.customTrade,
-                    onValueChange = { value -> viewModel.update { it.copy(customTrade = value) } },
-                    label = { Text("Custom trade") },
-                    modifier = Modifier.fillMaxWidth(),
-                )
             }
             Spacer(Modifier.height(12.dp))
             Text("Priority")
@@ -229,13 +180,6 @@ fun PunchItemEditScreen(
                     )
                 }
             }
-            Spacer(Modifier.height(12.dp))
-            OutlinedTextField(
-                value = state.assignee,
-                onValueChange = { value -> viewModel.update { it.copy(assignee = value) } },
-                label = { Text("Assigned subcontractor") },
-                modifier = Modifier.fillMaxWidth(),
-            )
             Spacer(Modifier.height(12.dp))
             OutlinedButton(onClick = { showDatePicker = true }, modifier = Modifier.fillMaxWidth()) {
                 Text("Due date: ${Formatters.epochDay(state.dueDateEpochDay)}")
@@ -262,44 +206,55 @@ fun PunchItemEditScreen(
             }
             Spacer(Modifier.height(16.dp))
             Text("Photos", style = MaterialTheme.typography.titleMedium)
-            Text("Choose a tag and optional caption, then capture or pick photos. Files stay in app-private storage.")
+            Text("Add more photos with timestamp, GPS, compass, and optional markup.")
             Spacer(Modifier.height(8.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PhotoTag.entries.forEach { tag ->
-                    FilterChip(
-                        selected = state.pendingTag == tag,
-                        onClick = { viewModel.update { it.copy(pendingTag = tag) } },
-                        label = { Text(tag.label) },
-                    )
-                }
-            }
-            Spacer(Modifier.height(8.dp))
-            OutlinedTextField(
-                value = state.pendingCaption,
-                onValueChange = { value -> viewModel.update { it.copy(pendingCaption = value) } },
-                label = { Text("Caption for next photos") },
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { launchCamera() }, modifier = Modifier.weight(1f)) { Text("Take photo") }
-                Button(
-                    onClick = {
-                        gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                    },
-                    modifier = Modifier.weight(1f),
-                ) { Text("Add from gallery") }
-            }
-            permissionMessage?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            Button(onClick = onAddPhotos, modifier = Modifier.fillMaxWidth()) { Text("Add photos") }
             Spacer(Modifier.height(12.dp))
             state.photos.forEach { photo ->
                 PhotoRow(
                     photo = photo,
                     file = viewModel.photoFile(photo),
                     onOpen = { onOpenPhoto(photo.id) },
+                    onMarkup = { onMarkupPhoto(photo.id) },
                     onEdit = { editingPhoto = photo },
                     onDelete = { viewModel.deletePhoto(photo.id) },
                 )
+                Spacer(Modifier.height(8.dp))
+            }
+            Spacer(Modifier.height(16.dp))
+            Text("Updates & History", style = MaterialTheme.typography.titleMedium)
+            if (state.itemId != 0L) {
+                OutlinedTextField(
+                    value = state.updateNote,
+                    onValueChange = { value -> viewModel.update { it.copy(updateNote = value) } },
+                    label = { Text("Add a note or comment") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { viewModel.addUpdateNote() }, modifier = Modifier.weight(1f)) { Text("Add note") }
+                    Button(onClick = onAddRewalk, modifier = Modifier.weight(1f)) { Text("Add re-walk photos") }
+                }
+            } else {
+                Text("Save the item to start the history log.")
+            }
+            Spacer(Modifier.height(8.dp))
+            state.updates.forEach { row ->
+                Text(
+                    "${Formatters.timestamp(row.update.createdAt)} · ${UpdateKind.fromStorage(row.update.kind).label}",
+                    style = MaterialTheme.typography.labelLarge,
+                )
+                Text(row.update.body)
+                row.photos.forEach { photo ->
+                    PhotoRow(
+                        photo = photo,
+                        file = viewModel.photoFile(photo),
+                        onOpen = { onOpenPhoto(photo.id) },
+                        onMarkup = { onMarkupPhoto(photo.id) },
+                        onEdit = { editingPhoto = photo },
+                        onDelete = { viewModel.deletePhoto(photo.id) },
+                    )
+                }
                 Spacer(Modifier.height(8.dp))
             }
             state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -309,10 +264,37 @@ fun PunchItemEditScreen(
                 Text("Save punch item")
             }
             Spacer(Modifier.height(8.dp))
+            OutlinedButton(onClick = { viewModel.saveDraft { onBack() } }, modifier = Modifier.fillMaxWidth()) {
+                Text("Save Draft")
+            }
+            Spacer(Modifier.height(8.dp))
             OutlinedButton(onClick = { confirmDelete = true }, modifier = Modifier.fillMaxWidth()) {
                 Text(if (state.itemId == 0L) "Discard" else "Delete punch item")
             }
         }
+    }
+
+    if (tradePicker) {
+        MultiSelectDialog(
+            title = "Trades",
+            options = state.availableTrades,
+            selected = state.selectedTrades,
+            addLabel = "+ Add new Trade",
+            onToggle = viewModel::toggleTrade,
+            onAdd = viewModel::addTrade,
+            onDismiss = { tradePicker = false },
+        )
+    }
+    if (subPicker) {
+        MultiSelectDialog(
+            title = "Subcontractors",
+            options = state.availableSubs,
+            selected = state.selectedSubs,
+            addLabel = "+ Add new Subcontractor",
+            onToggle = viewModel::toggleSub,
+            onAdd = viewModel::addSub,
+            onDismiss = { subPicker = false },
+        )
     }
 
     if (showDatePicker) {
@@ -382,10 +364,59 @@ fun PunchItemEditScreen(
 }
 
 @Composable
+private fun MultiSelectDialog(
+    title: String,
+    options: List<String>,
+    selected: List<String>,
+    addLabel: String,
+    onToggle: (String) -> Unit,
+    onAdd: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var draft by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                options.forEach { option ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onToggle(option) },
+                    ) {
+                        Checkbox(checked = option in selected, onCheckedChange = { onToggle(option) })
+                        Text(option)
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = draft,
+                    onValueChange = { draft = it },
+                    label = { Text(addLabel) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                TextButton(
+                    onClick = {
+                        if (draft.isNotBlank()) {
+                            onAdd(draft)
+                            draft = ""
+                        }
+                    },
+                ) { Text(addLabel) }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
+    )
+}
+
+@Composable
 private fun PhotoRow(
     photo: PhotoEntity,
     file: File,
     onOpen: () -> Unit,
+    onMarkup: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
 ) {
@@ -405,7 +436,13 @@ private fun PhotoRow(
         }
         Column(Modifier.weight(1f)) {
             Text("${PhotoTag.fromStorage(photo.tag).label}${if (photo.caption.isNotBlank()) " · ${photo.caption}" else ""}")
+            Text(
+                PhotoMetadata(photo.capturedAtMillis, photo.latitude, photo.longitude, photo.compassHeadingDegrees).summary(),
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Text(CompassHeading.format(photo.compassHeadingDegrees), style = MaterialTheme.typography.bodySmall)
             TextButton(onClick = onOpen) { Text("Preview") }
+            TextButton(onClick = onMarkup) { Text("Mark up photo") }
             TextButton(onClick = onEdit) { Text("Edit tag / caption") }
             TextButton(onClick = onDelete) { Text("Delete photo") }
         }

@@ -1,6 +1,5 @@
 package com.fieldpunch.app.export.pdf
 
-import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -12,19 +11,27 @@ import android.text.StaticLayout
 import android.text.TextPaint
 import com.fieldpunch.app.data.db.PhotoEntity
 import com.fieldpunch.app.data.db.ProjectEntity
-import com.fieldpunch.app.data.db.PunchItemEntity
+import com.fieldpunch.app.data.db.PunchItemSubcontractorEntity
 import com.fieldpunch.app.data.db.PunchItemWithPhotos
+import com.fieldpunch.app.data.db.PunchUpdateWithPhotos
 import com.fieldpunch.app.data.files.PhotoProcessor
+import com.fieldpunch.app.data.model.CompassHeading
 import com.fieldpunch.app.data.model.PunchPriority
 import com.fieldpunch.app.data.model.PunchStatus
+import com.fieldpunch.app.data.model.UpdateKind
 import com.fieldpunch.app.data.repo.AppSettings
+import com.fieldpunch.app.data.repo.FieldPunchRepository
 import java.io.File
 import java.io.OutputStream
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 data class PdfExportOptions(
     val openAndInProgressOnly: Boolean = false,
+    val includeDrafts: Boolean = true,
     val tradeFilter: String? = null,
 )
 
@@ -46,12 +53,7 @@ class PdfReportExporter(
         output: OutputStream,
         reportDate: LocalDate = LocalDate.now(),
     ): PdfExportResult {
-        val filtered = items.filter { row ->
-            val status = PunchStatus.fromStorage(row.item.status)
-            val statusOk = !options.openAndInProgressOnly || status != PunchStatus.CLOSED
-            val tradeOk = options.tradeFilter.isNullOrBlank() || row.item.trade == options.tradeFilter
-            statusOk && tradeOk
-        }
+        val filtered = items.filter { matchesFilters(it, options) }
         val pages = paginate(project, filtered, settings, logoFile, reportDate)
         val document = PdfDocument()
         try {
@@ -93,16 +95,13 @@ class PdfReportExporter(
         }
 
         items.forEach { row ->
-            val slices = sliceItem(row)
-            slices.forEach { slice ->
+            sliceItem(row).forEach { slice ->
                 val height = measureSlice(slice)
                 if (y + height > contentBottom && current.blocks.isNotEmpty()) {
                     newPage()
                 }
                 if (y + height > contentBottom) {
-                    // Slice is taller than a fresh page: still place it and clip-safe by splitting photos further.
-                    val fitted = splitOversizedSlice(slice, contentBottom - y)
-                    fitted.forEachIndexed { idx, piece ->
+                    splitOversizedSlice(slice, contentBottom - y).forEachIndexed { idx, piece ->
                         if (idx > 0) newPage()
                         current.blocks += DrawBlock.ItemSlice(piece)
                         y += measureSlice(piece) + ITEM_GAP
@@ -118,46 +117,81 @@ class PdfReportExporter(
     }
 
     private fun sliceItem(row: PunchItemWithPhotos): List<ItemSlice> {
+        val slices = mutableListOf<ItemSlice>()
         val photos = row.photos
         if (photos.isEmpty()) {
-            return listOf(ItemSlice(row.item, emptyList(), continued = false, showDetails = true))
+            slices += ItemSlice(row, emptyList(), emptyList(), continued = false, showDetails = true)
+        } else {
+            var remaining = photos
+            var first = true
+            while (remaining.isNotEmpty()) {
+                val take = if (first) PHOTOS_FIRST_SLICE else PHOTOS_CONT_SLICE
+                val chunk = remaining.take(take)
+                remaining = remaining.drop(take)
+                slices += ItemSlice(row, chunk, emptyList(), continued = !first, showDetails = first)
+                first = false
+            }
         }
-        val slices = mutableListOf<ItemSlice>()
-        var remaining = photos
-        var first = true
-        while (remaining.isNotEmpty()) {
-            val take = if (first) PHOTOS_FIRST_SLICE else PHOTOS_CONT_SLICE
-            val chunk = remaining.take(take)
-            remaining = remaining.drop(take)
-            slices += ItemSlice(row.item, chunk, continued = !first, showDetails = first)
-            first = false
+        row.updates.forEach { update ->
+            val updatePhotos = update.photos
+            if (updatePhotos.isEmpty()) {
+                slices += ItemSlice(row, emptyList(), listOf(update), continued = true, showDetails = false, historyOnly = true)
+            } else {
+                var remaining = updatePhotos
+                var first = true
+                while (remaining.isNotEmpty()) {
+                    val chunk = remaining.take(PHOTOS_CONT_SLICE)
+                    remaining = remaining.drop(chunk.size)
+                    slices += ItemSlice(
+                        row = row,
+                        photos = chunk,
+                        updates = if (first) listOf(update.copy(photos = emptyList())) else emptyList(),
+                        continued = true,
+                        showDetails = false,
+                        historyOnly = true,
+                        historyContinued = !first,
+                    )
+                    first = false
+                }
+            }
         }
         return slices
     }
 
     private fun splitOversizedSlice(slice: ItemSlice, available: Float): List<ItemSlice> {
-        if (slice.photos.size <= 1) return listOf(slice)
+        if (slice.photos.size <= 1 && slice.updates.size <= 1) return listOf(slice)
         val result = mutableListOf<ItemSlice>()
-        var remaining = slice.photos
+        var remainingPhotos = slice.photos
+        var remainingUpdates = slice.updates
         var first = slice.showDetails
         var continued = slice.continued
         var budget = available
-        while (remaining.isNotEmpty()) {
-            val probe = ItemSlice(slice.item, remaining.take(1), continued, first)
-            val oneHeight = measureSlice(probe)
-            val capacityPhotos = if (first) PHOTOS_FIRST_SLICE else PHOTOS_CONT_SLICE
-            var take = 1
-            while (take < remaining.size && take < capacityPhotos) {
-                val next = ItemSlice(slice.item, remaining.take(take + 1), continued, first)
-                if (measureSlice(next) > budget && take >= 1) break
-                take++
+        while (remainingPhotos.isNotEmpty() || remainingUpdates.isNotEmpty()) {
+            val photoTake = remainingPhotos.take(1)
+            val updateTake = if (photoTake.isEmpty()) remainingUpdates.take(1) else emptyList()
+            var takePhotos = photoTake.size
+            while (takePhotos < remainingPhotos.size && takePhotos < PHOTOS_CONT_SLICE) {
+                val next = slice.copy(
+                    photos = remainingPhotos.take(takePhotos + 1),
+                    updates = if (first) remainingUpdates else emptyList(),
+                    continued = continued,
+                    showDetails = first,
+                )
+                if (measureSlice(next) > budget) break
+                takePhotos++
             }
-            if (oneHeight > budget && result.isNotEmpty()) {
-                // Caller will start a new page; return remaining as-is for next iteration via caller loop.
-            }
-            val chunk = remaining.take(take.coerceAtLeast(1))
-            remaining = remaining.drop(chunk.size)
-            result += ItemSlice(slice.item, chunk, continued, first)
+            val chunkPhotos = remainingPhotos.take(takePhotos.coerceAtLeast(if (remainingPhotos.isEmpty()) 0 else 1))
+            remainingPhotos = remainingPhotos.drop(chunkPhotos.size)
+            val chunkUpdates = if (chunkPhotos.isEmpty()) remainingUpdates.take(1) else if (first) remainingUpdates else emptyList()
+            if (chunkPhotos.isEmpty()) remainingUpdates = remainingUpdates.drop(chunkUpdates.size)
+            else if (first) remainingUpdates = emptyList()
+            result += slice.copy(
+                photos = chunkPhotos,
+                updates = chunkUpdates,
+                continued = continued,
+                showDetails = first,
+                historyOnly = slice.historyOnly,
+            )
             first = false
             continued = true
             budget = PAGE_HEIGHT - MARGIN - FOOTER_HEIGHT - MARGIN - CONTINUATION_HEADER
@@ -168,14 +202,20 @@ class PdfReportExporter(
     private fun measureSlice(slice: ItemSlice): Float {
         var height = CARD_PADDING * 2
         if (slice.showDetails) {
-            height += 22f // title row
-            height += 16f // meta row
-            height += 16f // second meta
-            if (slice.item.notes.isNotBlank()) {
-                height += textHeight(slice.item.notes, CONTENT_WIDTH - CARD_PADDING * 2, bodyPaint()) + 6f
+            height += 22f
+            height += 16f
+            height += textHeight(tradeLine(slice.row), CONTENT_WIDTH - CARD_PADDING * 2, smallPaint()) + 4f
+            height += textHeight(subLine(slice.row), CONTENT_WIDTH - CARD_PADDING * 2, smallPaint()) + 4f
+            if (slice.row.item.notes.isNotBlank()) {
+                height += textHeight(slice.row.item.notes, CONTENT_WIDTH - CARD_PADDING * 2, bodyPaint()) + 6f
             }
+        } else if (!slice.historyOnly) {
+            height += 18f
         } else {
             height += 18f
+        }
+        slice.updates.forEach { update ->
+            height += textHeight(updateLine(update), CONTENT_WIDTH - CARD_PADDING * 2, smallPaint()) + 6f
         }
         if (slice.photos.isNotEmpty()) {
             val rows = (slice.photos.size + PHOTOS_PER_ROW - 1) / PHOTOS_PER_ROW
@@ -193,11 +233,11 @@ class PdfReportExporter(
     ): Float {
         var height = MARGIN
         height += if (logoFile?.exists() == true) 64f else 8f
-        height += 28f // company
-        height += 26f // project name
+        height += 28f
+        height += 26f
         height += textHeight(project.siteAddress.ifBlank { "Site address not set" }, CONTENT_WIDTH, bodyPaint())
         height += 16f * 4
-        height += 52f // KPI row
+        height += 52f
         height += 18f
         return height
     }
@@ -269,11 +309,11 @@ class PdfReportExporter(
         canvas.drawText("Report date: ${reportDate.format(DateTimeFormatter.ISO_LOCAL_DATE)}", MARGIN, y + 12f, bodyPaint())
         y += 22f
 
-        val counts = countsOf(items)
+        val counts = FieldPunchRepository.countsFor(items.map { it.item })
         val boxWidth = (CONTENT_WIDTH - 18f) / 4f
         drawKpi(canvas, MARGIN, y, boxWidth, "Total", counts.total.toString(), Color.parseColor("#1F2933"))
-        drawKpi(canvas, MARGIN + boxWidth + 6f, y, boxWidth, "Open", counts.open.toString(), Color.parseColor("#B45309"))
-        drawKpi(canvas, MARGIN + (boxWidth + 6f) * 2, y, boxWidth, "In Progress", counts.inProgress.toString(), Color.parseColor("#1D4ED8"))
+        drawKpi(canvas, MARGIN + boxWidth + 6f, y, boxWidth, "Open / Draft", (counts.open + counts.draft).toString(), Color.parseColor("#B45309"))
+        drawKpi(canvas, MARGIN + (boxWidth + 6f) * 2, y, boxWidth, "Active", (counts.inProgress + counts.partiallyCompleted).toString(), Color.parseColor("#1D4ED8"))
         drawKpi(canvas, MARGIN + (boxWidth + 6f) * 3, y, boxWidth, "Closed", counts.closed.toString(), Color.parseColor("#2F6B4F"))
         y += 58f
         canvas.drawLine(MARGIN, y, PAGE_WIDTH - MARGIN, y, rulePaint())
@@ -314,25 +354,39 @@ class PdfReportExporter(
         canvas.drawRoundRect(rect, 8f, 8f, stroke)
 
         var y = top + CARD_PADDING
-        val item = slice.item
+        val item = slice.row.item
+        val textWidth = CONTENT_WIDTH - CARD_PADDING * 2
         if (slice.showDetails) {
             val title = "#${item.itemNumber}  ${item.title}"
-            canvas.drawText(ellipsize(title, CONTENT_WIDTH - CARD_PADDING * 2 - 150f, headingPaint()), MARGIN + CARD_PADDING, y + 14f, headingPaint())
+            canvas.drawText(ellipsize(title, textWidth - 150f, headingPaint()), MARGIN + CARD_PADDING, y + 14f, headingPaint())
             drawBadge(canvas, PAGE_WIDTH - MARGIN - CARD_PADDING - 148f, y, PunchStatus.fromStorage(item.status).label, statusColor(item.status))
             drawBadge(canvas, PAGE_WIDTH - MARGIN - CARD_PADDING - 72f, y, PunchPriority.fromStorage(item.priority).label, priorityColor(item.priority))
             y += 22f
-            canvas.drawText("Trade: ${item.trade}    Location: ${item.location.ifBlank { "—" }}", MARGIN + CARD_PADDING, y + 12f, smallPaint())
+            canvas.drawText("Location: ${item.location.ifBlank { "—" }}    Due: ${item.dueDateEpochDay?.let { LocalDate.ofEpochDay(it).format(DateTimeFormatter.ISO_LOCAL_DATE) } ?: "—"}", MARGIN + CARD_PADDING, y + 12f, smallPaint())
             y += 16f
-            val due = item.dueDateEpochDay?.let { LocalDate.ofEpochDay(it).format(DateTimeFormatter.ISO_LOCAL_DATE) } ?: "—"
-            canvas.drawText("Assignee: ${item.assignee.ifBlank { "—" }}    Due: $due", MARGIN + CARD_PADDING, y + 12f, smallPaint())
-            y += 16f
+            y = drawWrapped(canvas, tradeLine(slice.row), MARGIN + CARD_PADDING, y, textWidth, smallPaint())
+            y += 2f
+            y = drawWrapped(canvas, subLine(slice.row), MARGIN + CARD_PADDING, y, textWidth, smallPaint())
+            y += 2f
             if (item.notes.isNotBlank()) {
-                y = drawWrapped(canvas, item.notes, MARGIN + CARD_PADDING, y, CONTENT_WIDTH - CARD_PADDING * 2, bodyPaint())
+                y = drawWrapped(canvas, item.notes, MARGIN + CARD_PADDING, y, textWidth, bodyPaint())
                 y += 4f
             }
+        } else if (slice.historyOnly) {
+            val label = if (slice.historyContinued) {
+                "#${item.itemNumber}  ${item.title} — history continued"
+            } else {
+                "#${item.itemNumber}  ${item.title} — updates & history"
+            }
+            canvas.drawText(ellipsize(label, textWidth, headingPaint()), MARGIN + CARD_PADDING, y + 12f, headingPaint())
+            y += 18f
         } else {
             canvas.drawText("#${item.itemNumber}  ${item.title} (continued)", MARGIN + CARD_PADDING, y + 12f, headingPaint())
             y += 18f
+        }
+        slice.updates.forEach { update ->
+            y = drawWrapped(canvas, updateLine(update), MARGIN + CARD_PADDING, y, textWidth, smallPaint())
+            y += 4f
         }
         if (slice.photos.isNotEmpty()) {
             y += 6f
@@ -356,6 +410,8 @@ class PdfReportExporter(
             canvas.drawBitmap(bitmap, null, dest, Paint(Paint.FILTER_BITMAP_FLAG))
             bitmap.recycle()
         }
+        val captionPaint = smallPaint()
+        var lineY = y + THUMB_HEIGHT + 10f
         val caption = buildString {
             append(photo.tag.lowercase().replaceFirstChar { it.titlecase() })
             if (photo.caption.isNotBlank()) {
@@ -363,7 +419,17 @@ class PdfReportExporter(
                 append(photo.caption)
             }
         }
-        canvas.drawText(ellipsize(caption, THUMB_WIDTH, smallPaint()), x, y + THUMB_HEIGHT + 12f, smallPaint())
+        canvas.drawText(ellipsize(caption, THUMB_WIDTH, captionPaint), x, lineY, captionPaint)
+        lineY += 10f
+        canvas.drawText(ellipsize(timestamp(photo.capturedAtMillis), THUMB_WIDTH, captionPaint), x, lineY, captionPaint)
+        lineY += 10f
+        val gps = if (photo.latitude != null && photo.longitude != null) {
+            String.format(Locale.US, "%.5f, %.5f", photo.latitude, photo.longitude)
+        } else {
+            "GPS unavailable"
+        }
+        val heading = photo.compassHeadingDegrees?.let { CompassHeading.format(it) } ?: "Heading unavailable"
+        canvas.drawText(ellipsize("$gps  ·  $heading", THUMB_WIDTH, captionPaint), x, lineY, captionPaint)
     }
 
     private fun drawBadge(canvas: Canvas, x: Float, y: Float, text: String, color: Int) {
@@ -372,11 +438,11 @@ class PdfReportExporter(
         canvas.drawRoundRect(RectF(x, y, x + width, y + 16f), 8f, 8f, paint)
         val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             this.color = Color.WHITE
-            textSize = 8.5f
+            textSize = 7.5f
             typeface = Typeface.DEFAULT_BOLD
             textAlign = Paint.Align.CENTER
         }
-        canvas.drawText(text, x + width / 2f, y + 11.5f, textPaint)
+        canvas.drawText(ellipsize(text, width - 6f, textPaint), x + width / 2f, y + 11.5f, textPaint)
     }
 
     private fun drawFooter(canvas: Canvas, pageNumber: Int, pageCount: Int) {
@@ -426,11 +492,35 @@ class PdfReportExporter(
         return text.substring(0, end) + "…"
     }
 
-    private fun countsOf(items: List<PunchItemWithPhotos>) = com.fieldpunch.app.data.repo.FieldPunchRepository.countsFor(items.map { it.item })
+    private fun tradeLine(row: PunchItemWithPhotos): String {
+        val trades = row.trades.ifEmpty { listOf(row.item.trade) }
+        return "Trades: ${trades.joinToString(", ")}"
+    }
+
+    private fun subLine(row: PunchItemWithPhotos): String {
+        if (row.subcontractors.isEmpty()) {
+            return "Subcontractors: ${row.item.assignee.ifBlank { "—" }}"
+        }
+        val parts = row.subcontractors.joinToString("   ") { sub ->
+            val mark = if (sub.isCompleted) "[✓]" else "[ ]"
+            "$mark ${sub.subcontractorName}"
+        }
+        return "Subcontractors: $parts    ${FieldPunchRepository.partialCompletionLabel(row.subcontractors)}"
+    }
+
+    private fun updateLine(update: PunchUpdateWithPhotos): String {
+        val kind = UpdateKind.fromStorage(update.update.kind).label
+        return "${timestamp(update.update.createdAt)}  ·  $kind  ·  ${update.update.body}"
+    }
+
+    private fun timestamp(value: Long): String =
+        DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").format(Instant.ofEpochMilli(value).atZone(ZoneId.systemDefault()))
 
     private fun statusColor(status: String): Int = when (PunchStatus.fromStorage(status)) {
+        PunchStatus.DRAFT -> Color.parseColor("#6B7280")
         PunchStatus.OPEN -> Color.parseColor("#B45309")
         PunchStatus.IN_PROGRESS -> Color.parseColor("#1D4ED8")
+        PunchStatus.PARTIALLY_COMPLETED -> Color.parseColor("#7C3AED")
         PunchStatus.CLOSED -> Color.parseColor("#2F6B4F")
     }
 
@@ -460,7 +550,7 @@ class PdfReportExporter(
 
     private fun smallPaint() = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.parseColor("#4B5563")
-        textSize = 9f
+        textSize = 8.5f
     }
 
     private fun rulePaint() = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -478,11 +568,14 @@ class PdfReportExporter(
         data class ItemSlice(val slice: PdfReportExporter.ItemSlice) : DrawBlock()
     }
 
-    private data class ItemSlice(
-        val item: PunchItemEntity,
+    data class ItemSlice(
+        val row: PunchItemWithPhotos,
         val photos: List<PhotoEntity>,
+        val updates: List<PunchUpdateWithPhotos>,
         val continued: Boolean,
         val showDetails: Boolean,
+        val historyOnly: Boolean = false,
+        val historyContinued: Boolean = false,
     )
 
     companion object {
@@ -496,9 +589,20 @@ class PdfReportExporter(
         private const val ITEM_GAP = 8f
         private const val THUMB_WIDTH = 160f
         private const val THUMB_HEIGHT = 110f
-        private const val CAPTION_HEIGHT = 14f
+        private const val CAPTION_HEIGHT = 34f
         private const val PHOTOS_PER_ROW = 3
-        private const val PHOTOS_FIRST_SLICE = 6
-        private const val PHOTOS_CONT_SLICE = 9
+        private const val PHOTOS_FIRST_SLICE = 3
+        private const val PHOTOS_CONT_SLICE = 6
+
+        fun matchesFilters(row: PunchItemWithPhotos, options: PdfExportOptions): Boolean {
+            val status = PunchStatus.fromStorage(row.item.status)
+            if (!options.includeDrafts && status == PunchStatus.DRAFT) return false
+            val statusOk = !options.openAndInProgressOnly || status != PunchStatus.CLOSED
+            val trades = row.trades.ifEmpty { row.item.trade.split(",").map { it.trim() } }
+            val tradeOk = options.tradeFilter.isNullOrBlank() ||
+                trades.any { it == options.tradeFilter } ||
+                row.item.trade == options.tradeFilter
+            return statusOk && tradeOk
+        }
     }
 }

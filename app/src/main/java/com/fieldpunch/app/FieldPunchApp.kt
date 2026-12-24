@@ -1,6 +1,8 @@
 package com.fieldpunch.app
 
 import android.app.Application
+import com.fieldpunch.app.data.capture.CaptureSessionStore
+import com.fieldpunch.app.data.capture.FieldMetadataCapture
 import com.fieldpunch.app.data.db.FieldPunchDatabase
 import com.fieldpunch.app.data.files.PhotoStorage
 import com.fieldpunch.app.data.repo.FieldPunchRepository
@@ -34,4 +36,6 @@ class AppContainer(app: Application) {
     val settingsRepository: SettingsRepository = SettingsRepository(app, photoStorage)
     val sampleSeeder: SampleProjectSeeder = SampleProjectSeeder(repository)
     val exportService: ExportService = ExportService(app, repository, settingsRepository, photoStorage)
+    val captureSession: CaptureSessionStore = CaptureSessionStore()
+    val metadataCapture: FieldMetadataCapture = FieldMetadataCapture(app)
 }
