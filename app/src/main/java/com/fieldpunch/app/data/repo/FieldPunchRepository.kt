@@ -306,7 +306,7 @@ class FieldPunchRepository(
             now = now,
         )
         sessionPhotos.forEach { photo ->
-            attachSessionPhoto(projectId, id, photo, PhotoTag.ISSUE, now)
+            attachSessionPhoto(projectId, id, photo, photo.tag, now)
         }
         return id
     }
@@ -670,7 +670,7 @@ class FieldPunchRepository(
         val kind = if (rewalk || sessionPhotos.isNotEmpty()) UpdateKind.REWALK else UpdateKind.MANUAL
         val updateId = addUpdate(punchItemId, kind, body.ifBlank { "Re-walk photos attached" }, now)
         sessionPhotos.forEach { photo ->
-            attachSessionPhoto(item.projectId, punchItemId, photo, PhotoTag.ISSUE, now, updateId)
+            attachSessionPhoto(item.projectId, punchItemId, photo, photo.tag, now, updateId)
         }
         return updateId
     }

@@ -20,17 +20,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,7 +37,14 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.fieldpunch.app.ui.JobsiteFilterChip
+import com.fieldpunch.app.ui.JobsiteOutlinedButton
+import com.fieldpunch.app.ui.JobsiteOutlinedTextField
+import com.fieldpunch.app.ui.JobsitePrimaryButton
+import com.fieldpunch.app.ui.JobsiteScaffold
+import com.fieldpunch.app.ui.JobsiteTopAppBar
 import com.fieldpunch.app.ui.ProjectCoverThumb
+import com.fieldpunch.app.ui.theme.JobsiteColors
 import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -74,9 +76,9 @@ fun ProjectEditScreen(
         }
     }
 
-    Scaffold(
+    JobsiteScaffold(
         topBar = {
-            TopAppBar(
+            JobsiteTopAppBar(
                 title = { Text(if (state.id == 0L) "New project" else "Project Settings") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
@@ -93,7 +95,7 @@ fun ProjectEditScreen(
                 .padding(16.dp)
                 .verticalScroll(rememberScrollState()),
         ) {
-            OutlinedTextField(
+            JobsiteOutlinedTextField(
                 value = state.name,
                 onValueChange = { value -> viewModel.update { it.copy(name = value, error = null) } },
                 label = { Text("Project name *") },
@@ -101,21 +103,21 @@ fun ProjectEditScreen(
                 singleLine = true,
             )
             Spacer(Modifier.height(12.dp))
-            OutlinedTextField(
+            JobsiteOutlinedTextField(
                 value = state.siteAddress,
                 onValueChange = { value -> viewModel.update { it.copy(siteAddress = value) } },
                 label = { Text("Site address") },
                 modifier = Modifier.fillMaxWidth(),
             )
             Spacer(Modifier.height(12.dp))
-            OutlinedTextField(
+            JobsiteOutlinedTextField(
                 value = state.clientName,
                 onValueChange = { value -> viewModel.update { it.copy(clientName = value) } },
                 label = { Text("Client / GC name") },
                 modifier = Modifier.fillMaxWidth(),
             )
             Spacer(Modifier.height(12.dp))
-            OutlinedTextField(
+            JobsiteOutlinedTextField(
                 value = state.projectCode,
                 onValueChange = { value -> viewModel.update { it.copy(projectCode = value) } },
                 label = { Text("Project code") },
@@ -123,7 +125,7 @@ fun ProjectEditScreen(
                 singleLine = true,
             )
             Spacer(Modifier.height(12.dp))
-            OutlinedTextField(
+            JobsiteOutlinedTextField(
                 value = state.notes,
                 onValueChange = { value -> viewModel.update { it.copy(notes = value) } },
                 label = { Text("Notes") },
@@ -131,7 +133,7 @@ fun ProjectEditScreen(
                 minLines = 3,
             )
             Spacer(Modifier.height(16.dp))
-            Text("Project cover photo")
+            Text("Project cover photo", color = JobsiteColors.OnCanvas)
             Spacer(Modifier.height(8.dp))
             ProjectCoverThumb(
                 cover = viewModel.coverFile(),
@@ -141,10 +143,10 @@ fun ProjectEditScreen(
             )
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = {
+                JobsiteOutlinedButton(onClick = {
                     gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                 }) { Text("Gallery") }
-                OutlinedButton(onClick = {
+                JobsiteOutlinedButton(onClick = {
                     val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
                         PackageManager.PERMISSION_GRANTED
                     if (granted) {
@@ -156,75 +158,75 @@ fun ProjectEditScreen(
                     }
                 }) { Text("Camera") }
                 if (viewModel.coverFile() != null) {
-                    OutlinedButton(onClick = { viewModel.clearCover() }) { Text("Remove") }
+                    JobsiteOutlinedButton(onClick = { viewModel.clearCover() }) { Text("Remove") }
                 }
             }
             Spacer(Modifier.height(20.dp))
-            Text("Project Config · Trades")
+            Text("Project Config · Trades", color = JobsiteColors.Muted)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 state.trades.forEach { trade ->
-                    FilterChip(
+                    JobsiteFilterChip(
                         selected = true,
                         onClick = { viewModel.removeTrade(trade) },
-                        label = { Text("$trade  ×") },
+                        label = "$trade  ×",
                     )
                 }
             }
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
+                JobsiteOutlinedTextField(
                     value = newTrade,
                     onValueChange = { newTrade = it },
                     label = { Text("+ Add new Trade") },
                     modifier = Modifier.weight(1f),
                     singleLine = true,
                 )
-                Button(onClick = {
+                JobsitePrimaryButton(onClick = {
                     viewModel.addTrade(newTrade)
                     newTrade = ""
                 }) { Text("Add") }
             }
             Spacer(Modifier.height(16.dp))
-            Text("Project Config · Subcontractors")
+            Text("Project Config · Subcontractors", color = JobsiteColors.Muted)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 state.subcontractors.forEach { sub ->
-                    FilterChip(
+                    JobsiteFilterChip(
                         selected = true,
                         onClick = { viewModel.removeSubcontractor(sub) },
-                        label = { Text("$sub  ×") },
+                        label = "$sub  ×",
                     )
                 }
             }
             if (state.subcontractors.isEmpty()) {
-                Text("No subcontractors yet. Add the trades' companies used on this job.")
+                Text("No subcontractors yet. Add the trades' companies used on this job.", color = JobsiteColors.Muted)
             }
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
+                JobsiteOutlinedTextField(
                     value = newSub,
                     onValueChange = { newSub = it },
                     label = { Text("+ Add new Subcontractor") },
                     modifier = Modifier.weight(1f),
                     singleLine = true,
                 )
-                Button(onClick = {
+                JobsitePrimaryButton(onClick = {
                     viewModel.addSubcontractor(newSub)
                     newSub = ""
                 }) { Text("Add") }
             }
             state.error?.let {
                 Spacer(Modifier.height(8.dp))
-                Text(it, color = androidx.compose.material3.MaterialTheme.colorScheme.error)
+                Text(it, color = MaterialTheme.colorScheme.error)
             }
             Spacer(Modifier.height(20.dp))
-            Button(
+            JobsitePrimaryButton(
                 onClick = { viewModel.save(onSaved) },
                 enabled = !state.saving,
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("Save project") }
             if (state.id != 0L) {
                 Spacer(Modifier.height(12.dp))
-                OutlinedButton(onClick = { confirmDelete = true }, modifier = Modifier.fillMaxWidth()) {
+                JobsiteOutlinedButton(onClick = { confirmDelete = true }, modifier = Modifier.fillMaxWidth()) {
                     Text("Delete Project")
                 }
             }
@@ -234,6 +236,7 @@ fun ProjectEditScreen(
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
+            containerColor = JobsiteColors.Card,
             title = { Text("Delete project?") },
             text = { Text("Punch items and private photos for this project will be removed.") },
             confirmButton = {

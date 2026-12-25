@@ -2,6 +2,7 @@ package com.fieldpunch.app.data.capture
 
 import com.fieldpunch.app.data.markup.MarkupAnnotation
 import com.fieldpunch.app.data.model.PhotoMetadata
+import com.fieldpunch.app.data.model.PhotoTag
 import java.io.File
 import java.util.UUID
 
@@ -12,6 +13,7 @@ data class SessionPhoto(
     val metadata: PhotoMetadata,
     var markup: List<MarkupAnnotation> = emptyList(),
     var caption: String = "",
+    var tag: PhotoTag = PhotoTag.ISSUE,
 )
 
 class CaptureSessionStore {

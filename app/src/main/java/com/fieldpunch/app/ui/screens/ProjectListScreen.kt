@@ -12,28 +12,36 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fieldpunch.app.data.db.ProjectWithCounts
+import com.fieldpunch.app.ui.JobsiteCardShape
+import com.fieldpunch.app.ui.JobsiteFab
+import com.fieldpunch.app.ui.JobsitePrimaryButton
+import com.fieldpunch.app.ui.JobsiteScaffold
+import com.fieldpunch.app.ui.JobsiteTopAppBar
 import com.fieldpunch.app.ui.ProjectCoverThumb
+import com.fieldpunch.app.ui.jobsiteCardBorder
+import com.fieldpunch.app.ui.theme.JobsiteColors
 import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -46,9 +54,9 @@ fun ProjectListScreen(
 ) {
     val projects by viewModel.projects.collectAsStateWithLifecycle()
 
-    Scaffold(
+    JobsiteScaffold(
         topBar = {
-            TopAppBar(
+            JobsiteTopAppBar(
                 title = { Text("FieldPunch") },
                 actions = {
                     IconButton(onClick = onOpenSettings) {
@@ -58,9 +66,11 @@ fun ProjectListScreen(
             )
         },
         floatingActionButton = {
-            FloatingActionButton(onClick = onCreateProject) {
-                Icon(Icons.Default.Add, contentDescription = "New project")
-            }
+            JobsiteFab(
+                onClick = onCreateProject,
+                contentDescription = "New project",
+                icon = Icons.Default.Add,
+            )
         },
     ) { padding ->
         val loaded = projects
@@ -72,7 +82,7 @@ fun ProjectListScreen(
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Text("Loading projects…")
+                Text("Loading projects…", color = JobsiteColors.Muted)
             }
         } else if (loaded.isEmpty()) {
             Column(
@@ -83,16 +93,17 @@ fun ProjectListScreen(
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Text("No projects yet", style = MaterialTheme.typography.headlineSmall)
+                Text("No projects yet", style = MaterialTheme.typography.headlineSmall, color = JobsiteColors.OnCanvas)
                 Spacer(Modifier.height(8.dp))
                 Text(
                     "Create a jobsite project or load a sample punch walk to try PDF and CSV export immediately.",
                     style = MaterialTheme.typography.bodyMedium,
+                    color = JobsiteColors.Muted,
                 )
                 Spacer(Modifier.height(20.dp))
-                Button(onClick = onCreateProject) { Text("Create project") }
+                JobsitePrimaryButton(onClick = onCreateProject) { Text("Create project") }
                 Spacer(Modifier.height(12.dp))
-                Button(onClick = { viewModel.loadSample(onOpenProject) }) {
+                JobsitePrimaryButton(onClick = { viewModel.loadSample(onOpenProject) }) {
                     Text("Load Sample Jobsite Project")
                 }
             }
@@ -122,7 +133,13 @@ private fun ProjectCard(
     cover: File?,
     onOpen: () -> Unit,
 ) {
-    Card(onClick = onOpen, modifier = Modifier.fillMaxWidth()) {
+    Card(
+        onClick = onOpen,
+        modifier = Modifier.fillMaxWidth(),
+        shape = JobsiteCardShape,
+        colors = CardDefaults.cardColors(containerColor = JobsiteColors.Card),
+        border = jobsiteCardBorder(),
+    ) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             ProjectCoverThumb(
                 cover = cover,
@@ -132,21 +149,34 @@ private fun ProjectCard(
             )
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(row.project.name, style = MaterialTheme.typography.titleMedium)
+                Text(
+                    row.project.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = JobsiteColors.OnCanvas,
+                )
                 if (row.project.siteAddress.isNotBlank()) {
-                    Text(row.project.siteAddress, style = MaterialTheme.typography.bodySmall)
+                    Text(row.project.siteAddress, style = MaterialTheme.typography.bodySmall, color = JobsiteColors.Muted)
                 }
                 if (row.project.clientName.isNotBlank()) {
-                    Text(row.project.clientName, style = MaterialTheme.typography.bodySmall)
+                    Text(row.project.clientName, style = MaterialTheme.typography.bodySmall, color = JobsiteColors.Muted)
                 }
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(10.dp))
                 LinearProgressIndicator(
                     progress = { row.counts.completionFraction },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(7.dp)
+                        .clip(RoundedCornerShape(50)),
+                    color = JobsiteColors.SafetyOrange,
+                    trackColor = JobsiteColors.Hairline,
+                    strokeCap = StrokeCap.Round,
                 )
+                Spacer(Modifier.height(6.dp))
                 Text(
                     if (row.counts.total == 0) "No punch items yet" else "${(row.counts.completionFraction * 100).toInt()}% closed",
                     style = MaterialTheme.typography.labelMedium,
+                    color = JobsiteColors.Muted,
                 )
             }
         }

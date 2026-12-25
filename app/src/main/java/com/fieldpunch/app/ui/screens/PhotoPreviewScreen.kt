@@ -15,10 +15,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,6 +30,9 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fieldpunch.app.data.model.PhotoTag
+import com.fieldpunch.app.ui.JobsiteScaffold
+import com.fieldpunch.app.ui.JobsiteTopAppBar
+import com.fieldpunch.app.ui.theme.JobsiteColors
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -46,9 +47,9 @@ fun PhotoPreviewScreen(
         state.file?.takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.absolutePath) }
     }
 
-    Scaffold(
+    JobsiteScaffold(
         topBar = {
-            TopAppBar(
+            JobsiteTopAppBar(
                 title = { Text(state.photo?.let { PhotoTag.fromStorage(it.tag).label } ?: "Photo") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
@@ -100,7 +101,7 @@ fun PhotoPreviewScreen(
                         ).summary(),
                         color = Color.White,
                     )
-                    TextButton(onClick = { onMarkup(photo.id) }) { Text("Mark up photo") }
+                    TextButton(onClick = { onMarkup(photo.id) }) { Text("Mark up photo", color = JobsiteColors.SafetyOrange) }
                 }
             }
         }
@@ -109,6 +110,7 @@ fun PhotoPreviewScreen(
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
+            containerColor = JobsiteColors.Card,
             title = { Text("Delete photo?") },
             text = { Text("The private jobsite photo file will be removed from this device.") },
             confirmButton = {

@@ -32,15 +32,16 @@ import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.OpenWith
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
+import com.fieldpunch.app.ui.JobsiteOutlinedTextField
+import com.fieldpunch.app.ui.JobsitePrimaryButton
+import com.fieldpunch.app.ui.JobsiteScaffold
+import com.fieldpunch.app.ui.JobsiteTopAppBar
+import com.fieldpunch.app.ui.theme.JobsiteColors
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -95,9 +96,9 @@ fun PhotoMarkupScreen(
         return (offset.x / w).coerceIn(0f, 1f) to (offset.y / h).coerceIn(0f, 1f)
     }
 
-    Scaffold(
+    JobsiteScaffold(
         topBar = {
-            TopAppBar(
+            JobsiteTopAppBar(
                 title = { Text("Markup") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
@@ -137,7 +138,7 @@ fun PhotoMarkupScreen(
                     Box(
                         modifier = Modifier
                             .size(if (selected) 36.dp else 30.dp)
-                            .border(if (selected) 3.dp else 1.dp, if (selected) Color.Black else Color.Gray, CircleShape)
+                            .border(if (selected) 3.dp else 1.dp, if (selected) JobsiteColors.SafetyOrange else JobsiteColors.Hairline, CircleShape)
                             .padding(3.dp)
                             .background(Color(color), CircleShape)
                             .clickable { viewModel.setColor(color) },
@@ -148,10 +149,11 @@ fun PhotoMarkupScreen(
                 var textValue by remember(ui.editingTextId) { mutableStateOf(ui.textDraft) }
                 AlertDialog(
                     onDismissRequest = { viewModel.cancelTextEdit() },
+                    containerColor = JobsiteColors.Card,
                     title = { Text("Edit Text Box") },
                     text = {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            OutlinedTextField(
+                            JobsiteOutlinedTextField(
                                 value = textValue,
                                 onValueChange = { textValue = it },
                                 label = { Text("Text") },
@@ -165,14 +167,14 @@ fun PhotoMarkupScreen(
                             ) {
                                 Text("Font Size: ${(ui.textScale * 100).toInt()}%")
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Button(onClick = { viewModel.decreaseScale() }) { Text("A-") }
-                                    Button(onClick = { viewModel.increaseScale() }) { Text("A+") }
+                                    JobsitePrimaryButton(onClick = { viewModel.decreaseScale() }) { Text("A-") }
+                                    JobsitePrimaryButton(onClick = { viewModel.increaseScale() }) { Text("A+") }
                                 }
                             }
                         }
                     },
                     confirmButton = {
-                        Button(onClick = { viewModel.commitTextEdit(textValue) }) {
+                        JobsitePrimaryButton(onClick = { viewModel.commitTextEdit(textValue) }) {
                             Text("Save")
                         }
                     },
@@ -287,9 +289,9 @@ fun PhotoMarkupScreen(
                     }
                 }
             }
-            ui.error?.let { Text(it, color = Color.Red) }
+            ui.error?.let { Text(it, color = JobsiteColors.Open) }
             Spacer(Modifier.height(8.dp))
-            Button(
+            JobsitePrimaryButton(
                 onClick = {
                     viewModel.commitTextEdit()
                     viewModel.saveMarkup(if (ui.savedPhoto) onSavedPhoto else onSessionFinished)
@@ -306,7 +308,7 @@ private fun ToolIcon(icon: ImageVector, label: String, selected: Boolean, onClic
         Icon(
             icon,
             contentDescription = label,
-            tint = if (selected) Color(0xFF1D4ED8) else Color.Unspecified,
+            tint = if (selected) JobsiteColors.SafetyOrange else JobsiteColors.OnCanvas,
         )
     }
 }

@@ -16,15 +16,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -34,6 +29,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.fieldpunch.app.ui.JobsiteOutlinedButton
+import com.fieldpunch.app.ui.JobsiteOutlinedTextField
+import com.fieldpunch.app.ui.JobsitePrimaryButton
+import com.fieldpunch.app.ui.JobsiteScaffold
+import com.fieldpunch.app.ui.JobsiteTopAppBar
+import com.fieldpunch.app.ui.theme.JobsiteColors
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -52,9 +53,9 @@ fun SettingsScreen(
         logoFile?.let { BitmapFactory.decodeFile(it.absolutePath) }
     }
 
-    Scaffold(
+    JobsiteScaffold(
         topBar = {
-            TopAppBar(
+            JobsiteTopAppBar(
                 title = { Text("Branding settings") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
@@ -71,23 +72,23 @@ fun SettingsScreen(
                 .padding(16.dp)
                 .verticalScroll(rememberScrollState()),
         ) {
-            Text("These defaults appear on exported PDF headers. Everything stays on this device.")
+            Text("These defaults appear on exported PDF headers. Everything stays on this device.", color = JobsiteColors.Muted)
             Spacer(Modifier.height(16.dp))
-            OutlinedTextField(
+            JobsiteOutlinedTextField(
                 value = company,
                 onValueChange = { company = it },
                 label = { Text("Company name") },
                 modifier = Modifier.fillMaxWidth(),
             )
             Spacer(Modifier.height(12.dp))
-            OutlinedTextField(
+            JobsiteOutlinedTextField(
                 value = inspector,
                 onValueChange = { inspector = it },
                 label = { Text("Inspector / PM name") },
                 modifier = Modifier.fillMaxWidth(),
             )
             Spacer(Modifier.height(16.dp))
-            Button(
+            JobsitePrimaryButton(
                 onClick = {
                     viewModel.setCompanyName(company)
                     viewModel.setInspectorName(inspector)
@@ -95,7 +96,7 @@ fun SettingsScreen(
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("Save branding") }
             Spacer(Modifier.height(24.dp))
-            Text("Company logo")
+            Text("Company logo", color = JobsiteColors.OnCanvas)
             Spacer(Modifier.height(8.dp))
             if (logoBitmap != null) {
                 Image(
@@ -105,10 +106,10 @@ fun SettingsScreen(
                 )
                 Spacer(Modifier.height(8.dp))
             } else {
-                Text("No logo selected")
+                Text("No logo selected", color = JobsiteColors.Muted)
                 Spacer(Modifier.height(8.dp))
             }
-            Button(
+            JobsitePrimaryButton(
                 onClick = {
                     logoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                 },
@@ -116,7 +117,7 @@ fun SettingsScreen(
             ) { Text("Choose logo from gallery") }
             if (logoFile != null) {
                 Spacer(Modifier.height(8.dp))
-                OutlinedButton(onClick = { viewModel.removeLogo() }, modifier = Modifier.fillMaxWidth()) {
+                JobsiteOutlinedButton(onClick = { viewModel.removeLogo() }, modifier = Modifier.fillMaxWidth()) {
                     Text("Remove logo")
                 }
             }

@@ -145,6 +145,14 @@ class PunchItemEditViewModel(
         refreshSessionPhotos()
     }
 
+    fun updateSessionPhotoMeta(id: String, tag: PhotoTag, caption: String) {
+        session.photos.firstOrNull { it.id == id }?.let { photo ->
+            photo.tag = tag
+            photo.caption = caption.trim()
+        }
+        refreshSessionPhotos()
+    }
+
     fun toggleTrade(name: String) {
         update { state ->
             val next = state.selectedTrades.toMutableList()
@@ -382,7 +390,7 @@ class PunchItemEditViewModel(
         if (session.projectId != projectId || session.photos.isEmpty()) return
         if (session.attachToItemId != null || session.rewalkUpdateForItemId != null) return
         session.photos.forEach { photo ->
-            repository.attachSessionPhoto(projectId, itemId, photo, _state.value.pendingTag)
+            repository.attachSessionPhoto(projectId, itemId, photo, photo.tag)
         }
         walkPhotoIdsToClear.forEach { repository.deletePhoto(it) }
         session.photos.clear()

@@ -1,50 +1,67 @@
 package com.fieldpunch.app.ui.theme
 
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 
-private val SafetyOrange = Color(0xFFC45C26)
-private val JobsiteGreen = Color(0xFF2F6B4F)
-private val Ink = Color(0xFF1F2933)
-private val Sand = Color(0xFFF6F1E8)
-private val Card = Color(0xFFFFFBF6)
-
-private val LightColors = lightColorScheme(
-    primary = SafetyOrange,
-    onPrimary = Color.White,
-    secondary = JobsiteGreen,
-    onSecondary = Color.White,
-    background = Sand,
-    onBackground = Ink,
-    surface = Card,
-    onSurface = Ink,
-    surfaceVariant = Color(0xFFE8E0D4),
-    onSurfaceVariant = Color(0xFF4B5563),
-    error = Color(0xFFB91C1C),
+private val JobsiteDarkColors = darkColorScheme(
+    primary = JobsiteColors.SafetyOrange,
+    onPrimary = JobsiteColors.OnAccent,
+    primaryContainer = JobsiteColors.SafetyOrangeContainer,
+    onPrimaryContainer = JobsiteColors.OnAccent,
+    inversePrimary = JobsiteColors.SafetyOrangePressed,
+    secondary = JobsiteColors.SafetyOrange,
+    onSecondary = JobsiteColors.OnAccent,
+    secondaryContainer = JobsiteColors.SafetyOrangeContainer,
+    onSecondaryContainer = JobsiteColors.OnAccent,
+    tertiary = JobsiteColors.InProgress,
+    onTertiary = JobsiteColors.OnAccent,
+    tertiaryContainer = JobsiteColors.InProgress.copy(alpha = 0.18f),
+    onTertiaryContainer = JobsiteColors.OnAccent,
+    background = JobsiteColors.Canvas,
+    onBackground = JobsiteColors.OnCanvas,
+    surface = JobsiteColors.Card,
+    onSurface = JobsiteColors.OnCanvas,
+    surfaceVariant = JobsiteColors.Input,
+    onSurfaceVariant = JobsiteColors.Muted,
+    surfaceTint = Color.Transparent,
+    inverseSurface = JobsiteColors.OnCanvas,
+    inverseOnSurface = JobsiteColors.Canvas,
+    error = JobsiteColors.Open,
+    onError = JobsiteColors.OnAccent,
+    errorContainer = JobsiteColors.Open.copy(alpha = 0.18f),
+    onErrorContainer = JobsiteColors.OnAccent,
+    outline = JobsiteColors.Hairline,
+    outlineVariant = JobsiteColors.Hairline,
+    scrim = Color.Black,
+    surfaceBright = JobsiteColors.Card,
+    surfaceDim = JobsiteColors.Canvas,
+    surfaceContainer = JobsiteColors.Card,
+    surfaceContainerHigh = JobsiteColors.Card,
+    surfaceContainerHighest = JobsiteColors.Card,
+    surfaceContainerLow = JobsiteColors.Input,
+    surfaceContainerLowest = JobsiteColors.Canvas,
 )
 
-private val DarkColors = darkColorScheme(
-    primary = Color(0xFFE08A55),
-    onPrimary = Color(0xFF2A1408),
-    secondary = Color(0xFF7DCAA3),
-    onSecondary = Color(0xFF0C2418),
-    background = Color(0xFF161410),
-    onBackground = Color(0xFFF3EDE3),
-    surface = Color(0xFF221E19),
-    onSurface = Color(0xFFF3EDE3),
+private val JobsiteShapes = Shapes(
+    extraSmall = RoundedCornerShape(8.dp),
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(14.dp),
+    large = RoundedCornerShape(16.dp),
+    extraLarge = RoundedCornerShape(20.dp),
 )
 
 @Composable
 fun FieldPunchTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
     content: @Composable () -> Unit,
 ) {
     MaterialTheme(
-        colorScheme = if (darkTheme) DarkColors else LightColors,
+        colorScheme = JobsiteDarkColors,
+        shapes = JobsiteShapes,
         content = content,
     )
 }

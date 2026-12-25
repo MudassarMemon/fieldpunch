@@ -40,11 +40,11 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
+import com.fieldpunch.app.ui.JobsiteScaffold
+import com.fieldpunch.app.ui.JobsiteTopAppBar
+import com.fieldpunch.app.ui.theme.JobsiteColors
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -127,19 +127,17 @@ fun PhotoCaptureScreen(
 
     BackHandler { requestExit() }
 
-    Scaffold(
+    JobsiteScaffold(
         topBar = {
-            TopAppBar(
+            JobsiteTopAppBar(
                 title = { Text("Capture") },
                 navigationIcon = {
                     IconButton(onClick = { requestExit() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Black, titleContentColor = Color.White),
             )
         },
-        containerColor = Color.Black,
     ) { padding ->
         Box(
             modifier = Modifier
@@ -238,7 +236,7 @@ fun PhotoCaptureScreen(
                             .size(72.dp)
                             .clip(CircleShape)
                             .background(Color.White)
-                            .border(4.dp, Color.LightGray, CircleShape)
+                            .border(4.dp, JobsiteColors.SafetyOrange, CircleShape)
                             .clickable(enabled = cameraGranted && !ui.saving) {
                                 val file = viewModel.cameraCaptureFile()
                                 val output = ImageCapture.OutputFileOptions.Builder(file).build()
@@ -292,6 +290,7 @@ fun UnsavedCreationDialog(
 ) {
     AlertDialog(
         onDismissRequest = onCancel,
+        containerColor = JobsiteColors.Card,
         title = { Text("Unsaved punch item") },
         text = { Text("Save this as a draft, discard it, or keep editing.") },
         confirmButton = { TextButton(onClick = onSaveDraft) { Text("Save as Draft") } },

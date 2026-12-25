@@ -14,4 +14,6 @@ object Formatters {
 
     fun timestamp(value: Long): String =
         dateTime.format(Instant.ofEpochMilli(value).atZone(ZoneId.systemDefault()))
+
+    fun photoCount(count: Int): String = if (count == 1) "1 photo" else "$count photos"
 }

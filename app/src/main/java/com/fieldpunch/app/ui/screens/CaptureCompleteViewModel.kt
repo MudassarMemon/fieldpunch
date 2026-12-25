@@ -3,7 +3,6 @@ package com.fieldpunch.app.ui.screens
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.fieldpunch.app.data.capture.CaptureSessionStore
-import com.fieldpunch.app.data.model.PhotoTag
 import com.fieldpunch.app.data.repo.FieldPunchRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -55,7 +54,7 @@ class CaptureCompleteViewModel(
             _ui.update { it.copy(saving = true, error = null) }
             try {
                 session.photos.forEach { photo ->
-                    repository.attachSessionPhoto(session.projectId, itemId, photo, PhotoTag.ISSUE)
+                    repository.attachSessionPhoto(session.projectId, itemId, photo, photo.tag)
                 }
                 session.photos.clear()
                 onSaved(itemId)

@@ -3,38 +3,47 @@ package com.fieldpunch.app.ui.screens
 import android.graphics.BitmapFactory
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Label
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -45,23 +54,39 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fieldpunch.app.data.capture.SessionPhoto
 import com.fieldpunch.app.data.db.PhotoEntity
+import com.fieldpunch.app.data.db.PunchUpdateWithPhotos
 import com.fieldpunch.app.data.model.PhotoTag
 import com.fieldpunch.app.data.model.PunchPriority
 import com.fieldpunch.app.data.model.PunchStatus
 import com.fieldpunch.app.data.model.UpdateKind
 import com.fieldpunch.app.data.repo.FieldPunchRepository
 import com.fieldpunch.app.ui.Formatters
+import com.fieldpunch.app.ui.JobsiteCardShape
+import com.fieldpunch.app.ui.JobsiteFilterChip
+import com.fieldpunch.app.ui.JobsiteOutlinedButton
+import com.fieldpunch.app.ui.JobsiteOutlinedTextField
+import com.fieldpunch.app.ui.JobsitePrimaryButton
+import com.fieldpunch.app.ui.JobsiteScaffold
+import com.fieldpunch.app.ui.JobsiteThumbShape
+import com.fieldpunch.app.ui.JobsiteTopAppBar
 import com.fieldpunch.app.ui.PunchItemEditorActions
+import com.fieldpunch.app.ui.jobsiteCardBorder
+import com.fieldpunch.app.ui.jobsiteCheckboxColors
+import com.fieldpunch.app.ui.theme.JobsiteColors
 import java.io.File
 import java.time.Instant
 import java.time.LocalDate
@@ -88,6 +113,8 @@ fun PunchItemEditScreen(
     var tradePicker by remember { mutableStateOf(false) }
     var subPicker by remember { mutableStateOf(false) }
     var editingPhoto by remember { mutableStateOf<PhotoEntity?>(null) }
+    var editingSessionPhoto by remember { mutableStateOf<SessionPhoto?>(null) }
+    var previewSessionPhoto by remember { mutableStateOf<SessionPhoto?>(null) }
     val creating = state.itemId == 0L
 
     fun requestBack() {
@@ -115,9 +142,9 @@ fun PunchItemEditScreen(
 
     LaunchedEffect(Unit) { viewModel.refreshSessionPhotos() }
 
-    Scaffold(
+    JobsiteScaffold(
         topBar = {
-            TopAppBar(
+            JobsiteTopAppBar(
                 title = { Text(if (creating) "Details" else "Edit punch item") },
                 navigationIcon = {
                     IconButton(onClick = { requestBack() }) {
@@ -134,91 +161,105 @@ fun PunchItemEditScreen(
                 .padding(16.dp)
                 .verticalScroll(rememberScrollState()),
         ) {
-            Text("Photos", style = MaterialTheme.typography.titleMedium)
+            Text("Photos", style = MaterialTheme.typography.titleMedium, color = JobsiteColors.OnCanvas)
             Spacer(Modifier.height(8.dp))
-            Button(onClick = onAddPhotos, modifier = Modifier.fillMaxWidth()) { Text("Add photos") }
+            JobsitePrimaryButton(onClick = onAddPhotos, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Default.PhotoCamera, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text("Add photos")
+            }
             Spacer(Modifier.height(12.dp))
-            state.sessionPhotos.forEach { photo ->
-                SessionPhotoRow(
-                    photo = photo,
-                    onMarkup = { onMarkupSessionPhoto(photo.id) },
-                    onDelete = { viewModel.deleteSessionPhoto(photo.id) },
-                )
-                Spacer(Modifier.height(8.dp))
+            if (state.sessionPhotos.isNotEmpty() || state.photos.isNotEmpty()) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    items(state.sessionPhotos, key = { "session-${it.id}" }) { photo ->
+                        SessionPhotoCard(
+                            photo = photo,
+                            onPreview = { previewSessionPhoto = photo },
+                            onMarkup = { onMarkupSessionPhoto(photo.id) },
+                            onEdit = { editingSessionPhoto = photo },
+                            onDelete = { viewModel.deleteSessionPhoto(photo.id) },
+                        )
+                    }
+                    items(state.photos, key = { "photo-${it.id}" }) { photo ->
+                        SavedPhotoCard(
+                            photo = photo,
+                            file = viewModel.photoFile(photo),
+                            onPreview = { onOpenPhoto(photo.id) },
+                            onMarkup = { onMarkupPhoto(photo.id) },
+                            onEdit = { editingPhoto = photo },
+                            onDelete = { viewModel.deletePhoto(photo.id) },
+                        )
+                    }
+                }
             }
-            state.photos.forEach { photo ->
-                PhotoRow(
-                    photo = photo,
-                    file = viewModel.photoFile(photo),
-                    onOpen = { onOpenPhoto(photo.id) },
-                    onMarkup = { onMarkupPhoto(photo.id) },
-                    onEdit = { editingPhoto = photo },
-                    onDelete = { viewModel.deletePhoto(photo.id) },
-                )
-                Spacer(Modifier.height(8.dp))
-            }
-            Spacer(Modifier.height(8.dp))
-            OutlinedTextField(
+            Spacer(Modifier.height(16.dp))
+            JobsiteOutlinedTextField(
                 value = state.title,
                 onValueChange = { value -> viewModel.update { it.copy(title = value, error = null) } },
                 label = { Text("Title *") },
                 modifier = Modifier.fillMaxWidth(),
             )
             Spacer(Modifier.height(12.dp))
-            OutlinedTextField(
+            JobsiteOutlinedTextField(
                 value = state.location,
                 onValueChange = { value -> viewModel.update { it.copy(location = value) } },
                 label = { Text("Location / room") },
                 modifier = Modifier.fillMaxWidth(),
             )
             Spacer(Modifier.height(12.dp))
-            OutlinedButton(onClick = { tradePicker = true }, modifier = Modifier.fillMaxWidth()) {
+            JobsiteOutlinedButton(onClick = { tradePicker = true }, modifier = Modifier.fillMaxWidth()) {
                 Text("Trades: ${state.selectedTrades.joinToString(", ").ifBlank { "Select trades" }}")
             }
             Spacer(Modifier.height(12.dp))
-            OutlinedButton(onClick = { subPicker = true }, modifier = Modifier.fillMaxWidth()) {
+            JobsiteOutlinedButton(onClick = { subPicker = true }, modifier = Modifier.fillMaxWidth()) {
                 Text("Subcontractors: ${state.selectedSubs.joinToString(", ").ifBlank { "Select subcontractors" }}")
             }
             if (state.assignedSubs.isNotEmpty()) {
                 Spacer(Modifier.height(8.dp))
-                Text(FieldPunchRepository.partialCompletionLabel(state.assignedSubs), style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    FieldPunchRepository.partialCompletionLabel(state.assignedSubs),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = JobsiteColors.Muted,
+                )
                 state.assignedSubs.forEach { sub ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(
                             checked = sub.isCompleted,
                             onCheckedChange = { viewModel.setSubCompleted(sub.subcontractorName, it) },
+                            colors = jobsiteCheckboxColors(),
                         )
                         Text(
                             sub.subcontractorName,
+                            color = JobsiteColors.OnCanvas,
                             textDecoration = if (sub.isCompleted) TextDecoration.LineThrough else TextDecoration.None,
                         )
                     }
                 }
             }
             Spacer(Modifier.height(12.dp))
-            Text("Priority")
+            Text("Priority", color = JobsiteColors.Muted)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 PunchPriority.entries.forEach { priority ->
-                    FilterChip(
+                    JobsiteFilterChip(
                         selected = state.priority == priority,
                         onClick = { viewModel.update { it.copy(priority = priority) } },
-                        label = { Text(priority.label) },
+                        label = priority.label,
                     )
                 }
             }
             Spacer(Modifier.height(12.dp))
-            Text("Status")
+            Text("Status", color = JobsiteColors.Muted)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 PunchStatus.entries.forEach { status ->
-                    FilterChip(
+                    JobsiteFilterChip(
                         selected = state.status == status,
                         onClick = { viewModel.update { it.copy(status = status) } },
-                        label = { Text(status.label) },
+                        label = status.label,
                     )
                 }
             }
             Spacer(Modifier.height(12.dp))
-            OutlinedButton(onClick = { showDatePicker = true }, modifier = Modifier.fillMaxWidth()) {
+            JobsiteOutlinedButton(onClick = { showDatePicker = true }, modifier = Modifier.fillMaxWidth()) {
                 Text("Due date: ${Formatters.epochDay(state.dueDateEpochDay)}")
             }
             if (state.dueDateEpochDay != null) {
@@ -227,7 +268,7 @@ fun PunchItemEditScreen(
                 }
             }
             Spacer(Modifier.height(12.dp))
-            OutlinedTextField(
+            JobsiteOutlinedTextField(
                 value = state.notes,
                 onValueChange = { value -> viewModel.update { it.copy(notes = value) } },
                 label = { Text("Notes") },
@@ -236,15 +277,16 @@ fun PunchItemEditScreen(
             )
             state.createdAt?.let {
                 Spacer(Modifier.height(8.dp))
-                Text("Created ${Formatters.timestamp(it)}", style = MaterialTheme.typography.bodySmall)
+                Text("Created ${Formatters.timestamp(it)}", style = MaterialTheme.typography.bodySmall, color = JobsiteColors.Muted)
             }
             state.updatedAt?.let {
-                Text("Updated ${Formatters.timestamp(it)}", style = MaterialTheme.typography.bodySmall)
+                Text("Updated ${Formatters.timestamp(it)}", style = MaterialTheme.typography.bodySmall, color = JobsiteColors.Muted)
             }
             Spacer(Modifier.height(16.dp))
-            Text("Updates & History", style = MaterialTheme.typography.titleMedium)
+            Text("Updates & History", style = MaterialTheme.typography.titleMedium, color = JobsiteColors.OnCanvas)
             if (!creating) {
-                OutlinedTextField(
+                Spacer(Modifier.height(8.dp))
+                JobsiteOutlinedTextField(
                     value = state.updateNote,
                     onValueChange = { value -> viewModel.update { it.copy(updateNote = value) } },
                     label = { Text("Add a note or comment") },
@@ -252,45 +294,42 @@ fun PunchItemEditScreen(
                 )
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { viewModel.addUpdateNote() }, modifier = Modifier.weight(1f)) { Text("Add note") }
-                    Button(onClick = onAddRewalk, modifier = Modifier.weight(1f)) { Text("Add re-walk photos") }
+                    JobsitePrimaryButton(onClick = { viewModel.addUpdateNote() }, modifier = Modifier.weight(1f)) {
+                        Text("Add note", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    JobsitePrimaryButton(onClick = onAddRewalk, modifier = Modifier.weight(1f)) {
+                        Text("Add re-walk photos", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
             } else {
-                Text("Save the item to start the history log.")
+                Text("Save the item to start the history log.", color = JobsiteColors.Muted)
             }
-            Spacer(Modifier.height(8.dp))
-            state.updates.forEach { row ->
-                Text(
-                    "${Formatters.timestamp(row.update.createdAt)} · ${UpdateKind.fromStorage(row.update.kind).label}",
-                    style = MaterialTheme.typography.labelLarge,
+            Spacer(Modifier.height(12.dp))
+            state.updates.forEachIndexed { index, row ->
+                HistoryTimelineEntry(
+                    row = row,
+                    isLast = index == state.updates.lastIndex,
+                    photoFile = viewModel::photoFile,
+                    onOpenPhoto = onOpenPhoto,
+                    onMarkupPhoto = onMarkupPhoto,
+                    onEditPhoto = { editingPhoto = it },
+                    onDeletePhoto = { viewModel.deletePhoto(it) },
                 )
-                Text(row.update.body)
-                row.photos.forEach { photo ->
-                    PhotoRow(
-                        photo = photo,
-                        file = viewModel.photoFile(photo),
-                        onOpen = { onOpenPhoto(photo.id) },
-                        onMarkup = { onMarkupPhoto(photo.id) },
-                        onEdit = { editingPhoto = photo },
-                        onDelete = { viewModel.deletePhoto(photo.id) },
-                    )
-                }
-                Spacer(Modifier.height(8.dp))
             }
             state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            state.savedMessage?.let { Text(it) }
+            state.savedMessage?.let { Text(it, color = JobsiteColors.Closed) }
             Spacer(Modifier.height(16.dp))
-            Button(onClick = { viewModel.save { onFinished() } }, modifier = Modifier.fillMaxWidth()) {
+            JobsitePrimaryButton(onClick = { viewModel.save { onFinished() } }, modifier = Modifier.fillMaxWidth()) {
                 Text("Save")
             }
             if (PunchItemEditorActions.showSaveDraft(state.itemId)) {
                 Spacer(Modifier.height(8.dp))
-                OutlinedButton(onClick = { viewModel.saveDraft { onFinished() } }, modifier = Modifier.fillMaxWidth()) {
+                JobsiteOutlinedButton(onClick = { viewModel.saveDraft { onFinished() } }, modifier = Modifier.fillMaxWidth()) {
                     Text("Save Draft")
                 }
             }
             Spacer(Modifier.height(8.dp))
-            OutlinedButton(onClick = { confirmDelete = true }, modifier = Modifier.fillMaxWidth()) {
+            JobsiteOutlinedButton(onClick = { confirmDelete = true }, modifier = Modifier.fillMaxWidth()) {
                 Text(if (creating) "Discard" else "Delete punch item")
             }
         }
@@ -343,35 +382,37 @@ fun PunchItemEditScreen(
     }
 
     editingPhoto?.let { photo ->
-        var tag by remember(photo.id) { mutableStateOf(PhotoTag.fromStorage(photo.tag)) }
-        var caption by remember(photo.id) { mutableStateOf(photo.caption) }
-        AlertDialog(
-            onDismissRequest = { editingPhoto = null },
-            title = { Text("Edit photo") },
-            text = {
-                Column {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        PhotoTag.entries.forEach { value ->
-                            FilterChip(selected = tag == value, onClick = { tag = value }, label = { Text(value.label) })
-                        }
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(value = caption, onValueChange = { caption = it }, label = { Text("Caption") })
-                }
+        PhotoMetaDialog(
+            initialTag = PhotoTag.fromStorage(photo.tag),
+            initialCaption = photo.caption,
+            onDismiss = { editingPhoto = null },
+            onSave = { tag, caption ->
+                viewModel.updatePhotoMeta(photo, tag, caption)
+                editingPhoto = null
             },
-            confirmButton = {
-                TextButton(onClick = {
-                    viewModel.updatePhotoMeta(photo, tag, caption)
-                    editingPhoto = null
-                }) { Text("Save") }
-            },
-            dismissButton = { TextButton(onClick = { editingPhoto = null }) { Text("Cancel") } },
         )
+    }
+
+    editingSessionPhoto?.let { photo ->
+        PhotoMetaDialog(
+            initialTag = photo.tag,
+            initialCaption = photo.caption,
+            onDismiss = { editingSessionPhoto = null },
+            onSave = { tag, caption ->
+                viewModel.updateSessionPhotoMeta(photo.id, tag, caption)
+                editingSessionPhoto = null
+            },
+        )
+    }
+
+    previewSessionPhoto?.let { photo ->
+        SessionPhotoPreviewDialog(photo = photo, onDismiss = { previewSessionPhoto = null })
     }
 
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
+            containerColor = JobsiteColors.Card,
             title = { Text(if (creating) "Discard item?" else "Delete punch item?") },
             text = { Text(if (creating) "Captured photos and details for this item will be discarded." else "Photos attached to this item will also be removed.") },
             confirmButton = {
@@ -413,6 +454,7 @@ private fun MultiSelectDialog(
     var draft by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = JobsiteColors.Card,
         title = { Text(title) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
@@ -423,12 +465,16 @@ private fun MultiSelectDialog(
                             .fillMaxWidth()
                             .clickable { onToggle(option) },
                     ) {
-                        Checkbox(checked = option in selected, onCheckedChange = { onToggle(option) })
-                        Text(option)
+                        Checkbox(
+                            checked = option in selected,
+                            onCheckedChange = { onToggle(option) },
+                            colors = jobsiteCheckboxColors(),
+                        )
+                        Text(option, color = JobsiteColors.OnCanvas)
                     }
                 }
                 Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
+                JobsiteOutlinedTextField(
                     value = draft,
                     onValueChange = { draft = it },
                     label = { Text(addLabel) },
@@ -448,39 +494,108 @@ private fun MultiSelectDialog(
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SessionPhotoRow(
-    photo: SessionPhoto,
-    onMarkup: () -> Unit,
-    onDelete: () -> Unit,
+private fun PhotoMetaDialog(
+    initialTag: PhotoTag,
+    initialCaption: String,
+    onDismiss: () -> Unit,
+    onSave: (PhotoTag, String) -> Unit,
 ) {
+    var tag by remember { mutableStateOf(initialTag) }
+    var caption by remember { mutableStateOf(initialCaption) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = JobsiteColors.Card,
+        title = { Text("Edit photo") },
+        text = {
+            Column {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PhotoTag.entries.forEach { value ->
+                        JobsiteFilterChip(selected = tag == value, onClick = { tag = value }, label = value.label)
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                JobsiteOutlinedTextField(value = caption, onValueChange = { caption = it }, label = { Text("Caption") })
+            }
+        },
+        confirmButton = { TextButton(onClick = { onSave(tag, caption) }) { Text("Save") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun SessionPhotoPreviewDialog(photo: SessionPhoto, onDismiss: () -> Unit) {
     val bitmap = remember(photo.displayFile.absolutePath, photo.displayFile.lastModified()) {
         if (photo.displayFile.exists()) BitmapFactory.decodeFile(photo.displayFile.absolutePath) else null
     }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (bitmap != null) {
-            Image(
-                bitmap = bitmap.asImageBitmap(),
-                contentDescription = "Captured photo",
-                modifier = Modifier
-                    .size(84.dp)
-                    .clickable(onClick = onMarkup),
-                contentScale = ContentScale.Crop,
-            )
-        }
-        Column(Modifier.weight(1f)) {
-            Text(photo.metadata.summary(), style = MaterialTheme.typography.bodySmall)
-            TextButton(onClick = onMarkup) { Text("Edit markup") }
-            TextButton(onClick = onDelete) { Text("Delete photo") }
+    Dialog(onDismissRequest = onDismiss) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(JobsiteColors.Canvas)
+                .padding(12.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (bitmap != null) {
+                Image(
+                    bitmap = bitmap.asImageBitmap(),
+                    contentDescription = "Preview photo",
+                    modifier = Modifier.fillMaxWidth(),
+                    contentScale = ContentScale.Fit,
+                )
+            } else {
+                Text("Unable to load photo", color = JobsiteColors.OnCanvas)
+            }
         }
     }
 }
 
 @Composable
-private fun PhotoRow(
+private fun SessionPhotoCard(
+    photo: SessionPhoto,
+    onPreview: () -> Unit,
+    onMarkup: () -> Unit,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    PhotoActionCard(
+        file = photo.displayFile,
+        title = photo.tag.label + if (photo.caption.isNotBlank()) " · ${photo.caption}" else "",
+        caption = photo.metadata.summary(),
+        onPreview = onPreview,
+        onMarkup = onMarkup,
+        onEdit = onEdit,
+        onDelete = onDelete,
+    )
+}
+
+@Composable
+private fun SavedPhotoCard(
     photo: PhotoEntity,
     file: File,
-    onOpen: () -> Unit,
+    onPreview: () -> Unit,
+    onMarkup: () -> Unit,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    PhotoActionCard(
+        file = file,
+        title = PhotoTag.fromStorage(photo.tag).label + if (photo.caption.isNotBlank()) " · ${photo.caption}" else "",
+        caption = photoMetadataSummary(photo),
+        onPreview = onPreview,
+        onMarkup = onMarkup,
+        onEdit = onEdit,
+        onDelete = onDelete,
+    )
+}
+
+@Composable
+private fun PhotoActionCard(
+    file: File,
+    title: String,
+    caption: String,
+    onPreview: () -> Unit,
     onMarkup: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
@@ -488,24 +603,123 @@ private fun PhotoRow(
     val bitmap = remember(file.absolutePath, file.lastModified()) {
         if (file.exists()) BitmapFactory.decodeFile(file.absolutePath) else null
     }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (bitmap != null) {
-            Image(
-                bitmap = bitmap.asImageBitmap(),
-                contentDescription = photo.caption.ifBlank { photo.tag },
-                modifier = Modifier
-                    .size(84.dp)
-                    .clickable(onClick = onOpen),
-                contentScale = ContentScale.Crop,
-            )
+    Card(
+        modifier = Modifier.width(196.dp),
+        shape = JobsiteCardShape,
+        colors = CardDefaults.cardColors(containerColor = JobsiteColors.Card),
+        border = jobsiteCardBorder(),
+    ) {
+        Column(Modifier.padding(8.dp)) {
+            if (bitmap != null) {
+                Image(
+                    bitmap = bitmap.asImageBitmap(),
+                    contentDescription = title,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(112.dp)
+                        .clip(JobsiteThumbShape)
+                        .clickable(onClick = onPreview),
+                    contentScale = ContentScale.Crop,
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(112.dp)
+                        .clip(JobsiteThumbShape)
+                        .background(JobsiteColors.Input),
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(title, style = MaterialTheme.typography.labelLarge, color = JobsiteColors.OnCanvas, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(caption, style = MaterialTheme.typography.bodySmall, color = JobsiteColors.Muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                IconButton(onClick = onPreview) {
+                    Icon(Icons.Default.Visibility, contentDescription = "Preview photo", tint = JobsiteColors.OnCanvas)
+                }
+                IconButton(onClick = onMarkup) {
+                    Icon(Icons.Default.Edit, contentDescription = "Mark up photo", tint = JobsiteColors.OnCanvas)
+                }
+                IconButton(onClick = onEdit) {
+                    Icon(Icons.AutoMirrored.Filled.Label, contentDescription = "Edit tag and caption", tint = JobsiteColors.OnCanvas)
+                }
+                IconButton(onClick = onDelete) {
+                    Icon(Icons.Default.Delete, contentDescription = "Delete photo", tint = JobsiteColors.Open)
+                }
+            }
         }
+    }
+}
+
+@Composable
+private fun HistoryTimelineEntry(
+    row: PunchUpdateWithPhotos,
+    isLast: Boolean,
+    photoFile: (PhotoEntity) -> File,
+    onOpenPhoto: (Long) -> Unit,
+    onMarkupPhoto: (Long) -> Unit,
+    onEditPhoto: (PhotoEntity) -> Unit,
+    onDeletePhoto: (Long) -> Unit,
+) {
+    val kind = UpdateKind.fromStorage(row.update.kind)
+    val nodeColor = when (kind) {
+        UpdateKind.STATUS_CHANGE -> JobsiteColors.InProgress
+        UpdateKind.REWALK -> JobsiteColors.SafetyOrange
+        UpdateKind.SUB_CHECKOFF -> JobsiteColors.Closed
+        UpdateKind.SUB_REOPEN -> JobsiteColors.Open
+        else -> JobsiteColors.Muted
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(IntrinsicSize.Min)
+            .padding(bottom = 8.dp),
+    ) {
+        Column(
+            modifier = Modifier
+                .width(20.dp)
+                .fillMaxHeight(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Box(
+                Modifier
+                    .size(10.dp)
+                    .clip(CircleShape)
+                    .background(nodeColor),
+            )
+            if (!isLast) {
+                Box(
+                    Modifier
+                        .width(2.dp)
+                        .weight(1f)
+                        .background(JobsiteColors.Hairline),
+                )
+            }
+        }
+        Spacer(Modifier.width(8.dp))
         Column(Modifier.weight(1f)) {
-            Text("${PhotoTag.fromStorage(photo.tag).label}${if (photo.caption.isNotBlank()) " · ${photo.caption}" else ""}")
-            Text(photoMetadataSummary(photo), style = MaterialTheme.typography.bodySmall)
-            TextButton(onClick = onOpen) { Text("Preview") }
-            TextButton(onClick = onMarkup) { Text("Mark up photo") }
-            TextButton(onClick = onEdit) { Text("Edit tag / caption") }
-            TextButton(onClick = onDelete) { Text("Delete photo") }
+            Text(
+                "${Formatters.timestamp(row.update.createdAt)} · ${kind.label}",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = JobsiteColors.OnCanvas,
+            )
+            Text(row.update.body, color = JobsiteColors.Muted)
+            if (row.photos.isNotEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(row.photos, key = { it.id }) { photo ->
+                        SavedPhotoCard(
+                            photo = photo,
+                            file = photoFile(photo),
+                            onPreview = { onOpenPhoto(photo.id) },
+                            onMarkup = { onMarkupPhoto(photo.id) },
+                            onEdit = { onEditPhoto(photo) },
+                            onDelete = { onDeletePhoto(photo.id) },
+                        )
+                    }
+                }
+            }
         }
     }
 }
