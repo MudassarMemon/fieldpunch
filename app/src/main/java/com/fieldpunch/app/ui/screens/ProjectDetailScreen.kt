@@ -165,7 +165,19 @@ fun ProjectDetailScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 if (ui.items.isEmpty()) {
-                    item { Text("No punch items match the current filters.") }
+                    item {
+                        val message = if (ui.filters.hasActiveFilters) {
+                            "No punch items match the current filters."
+                        } else {
+                            "No punchlist items to display, click '+' to create a new punchlist item."
+                        }
+                        Text(
+                            text = message,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(vertical = 32.dp),
+                        )
+                    }
                 }
                 ui.groups.forEach { group ->
                     group.header?.let { header ->
@@ -349,7 +361,7 @@ private fun PunchItemCard(
                 Spacer(Modifier.height(8.dp))
                 AssistChip(
                     onClick = onCycleStatus,
-                    label = { Text("Status: ${PunchStatus.fromStorage(item.status).label}  ·  tap to advance") },
+                    label = { Text("Status: ${PunchStatus.fromStorage(item.status).label}") },
                 )
             }
             IconButton(onClick = onDelete) {

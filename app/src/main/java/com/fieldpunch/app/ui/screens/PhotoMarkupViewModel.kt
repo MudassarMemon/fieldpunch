@@ -28,6 +28,7 @@ data class PhotoMarkupUi(
     val selectedId: String? = null,
     val editingTextId: String? = null,
     val textDraft: String = "",
+    val textScale: Float = 1.0f,
     val sessionIndex: Int = 0,
     val sessionCount: Int = 0,
     val savedPhoto: Boolean = false,
@@ -76,25 +77,77 @@ class PhotoMarkupViewModel(
         val state = _ui.value
         val hit = MarkupEditor.hitTest(state.annotations, x, y)
         if (hit != null) {
-            if (hit is MarkupAnnotation.TextCallout && state.selectedId == hit.id) {
-                _ui.update { it.copy(editingTextId = hit.id, textDraft = hit.text, selectedId = hit.id) }
-            } else {
-                _ui.update { it.copy(selectedId = hit.id, editingTextId = null) }
-            }
+            _ui.update { it.copy(selectedId = hit.id, editingTextId = null) }
             return
         }
         if (state.tool == MarkupTool.TEXT) {
-            val annotation = MarkupAnnotation.TextCallout(state.color, x, y, "Text")
+            val annotation = MarkupAnnotation.TextCallout(state.color, x, y, "Text", scale = 1.0f)
             _ui.update {
                 it.copy(
                     annotations = it.annotations + annotation,
                     selectedId = annotation.id,
                     editingTextId = annotation.id,
                     textDraft = "Text",
+                    textScale = 1.0f,
+                    tool = MarkupTool.SELECT,
                 )
             }
         } else {
             _ui.update { it.copy(selectedId = null, editingTextId = null) }
+        }
+    }
+
+    fun startEditing(annotation: MarkupAnnotation.TextCallout) {
+        _ui.update {
+            it.copy(
+                editingTextId = annotation.id,
+                textDraft = annotation.text,
+                textScale = annotation.scale,
+                selectedId = annotation.id,
+            )
+        }
+    }
+
+    fun cancelTextEdit() {
+        _ui.update { it.copy(editingTextId = null) }
+    }
+
+    fun commitTextEdit(newText: String) {
+        val editingId = _ui.value.editingTextId ?: return
+        val text = newText.ifBlank { "Text" }
+        _ui.update { state ->
+            val current = state.annotations.firstOrNull { it.id == editingId } as? MarkupAnnotation.TextCallout
+                ?: return@update state.copy(editingTextId = null)
+            state.copy(
+                annotations = MarkupEditor.replace(state.annotations, current.copy(text = text, scale = state.textScale)),
+                editingTextId = null,
+            )
+        }
+    }
+
+    fun increaseScale() {
+        val selectedId = _ui.value.selectedId ?: return
+        _ui.update { state ->
+            val current = state.annotations.firstOrNull { it.id == selectedId } as? MarkupAnnotation.TextCallout
+                ?: return@update state
+            val newScale = (current.scale + 0.2f).coerceAtMost(2.5f)
+            state.copy(
+                textScale = newScale,
+                annotations = MarkupEditor.replace(state.annotations, current.copy(scale = newScale)),
+            )
+        }
+    }
+
+    fun decreaseScale() {
+        val selectedId = _ui.value.selectedId ?: return
+        _ui.update { state ->
+            val current = state.annotations.firstOrNull { it.id == selectedId } as? MarkupAnnotation.TextCallout
+                ?: return@update state
+            val newScale = (current.scale - 0.2f).coerceAtLeast(0.6f)
+            state.copy(
+                textScale = newScale,
+                annotations = MarkupEditor.replace(state.annotations, current.copy(scale = newScale)),
+            )
         }
     }
 

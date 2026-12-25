@@ -66,6 +66,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fieldpunch.app.data.capture.SessionPhoto
 import kotlinx.coroutines.delay
+import kotlin.time.Duration.Companion.milliseconds
 import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -116,7 +117,7 @@ fun PhotoCaptureScreen(
         while (true) {
             viewModel.refreshHud()
             viewModel.refreshPhotos()
-            delay(750)
+            delay(750.milliseconds)
         }
     }
 

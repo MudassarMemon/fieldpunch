@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.File
+import kotlin.time.Duration.Companion.milliseconds
 
 data class PunchItemFormState(
     val itemId: Long = 0,
@@ -69,6 +70,8 @@ class PunchItemEditViewModel(
     val state: StateFlow<PunchItemFormState> = _state
     private var autosaveJob: Job? = null
     private var photoJob: Job? = null
+    private var updatesJob: Job? = null
+    private var subsJob: Job? = null
     private var sessionAttached = false
 
     init {
@@ -312,7 +315,7 @@ class PunchItemEditViewModel(
     private fun scheduleAutosave() {
         autosaveJob?.cancel()
         autosaveJob = viewModelScope.launch {
-            delay(400)
+            delay(400.milliseconds)
             val current = _state.value
             if (current.itemId != 0L && current.title.isNotBlank()) {
                 try {
@@ -369,8 +372,8 @@ class PunchItemEditViewModel(
             )
         }
         if (photoJob == null) observePhotos(id)
-        observeUpdates(id)
-        observeSubs(id)
+        if (updatesJob == null) observeUpdates(id)
+        if (subsJob == null) observeSubs(id)
         return id
     }
 
@@ -398,7 +401,8 @@ class PunchItemEditViewModel(
     }
 
     private fun observeUpdates(itemId: Long) {
-        viewModelScope.launch {
+        updatesJob?.cancel()
+        updatesJob = viewModelScope.launch {
             repository.observeUpdates(itemId).collect {
                 _state.update { state -> state.copy(updates = repository.getUpdatesWithPhotos(itemId)) }
             }
@@ -406,7 +410,8 @@ class PunchItemEditViewModel(
     }
 
     private fun observeSubs(itemId: Long) {
-        viewModelScope.launch {
+        subsJob?.cancel()
+        subsJob = viewModelScope.launch {
             repository.observeItemSubcontractors(itemId).collect { subs ->
                 _state.update { it.copy(assignedSubs = subs) }
             }

@@ -55,6 +55,7 @@ sealed class MarkupAnnotation {
         val x: Float,
         val y: Float,
         val text: String,
+        val scale: Float = 1.0f,
         override val id: String = UUID.randomUUID().toString(),
     ) : MarkupAnnotation()
 }
@@ -117,8 +118,8 @@ object MarkupEditor {
         annotations.map { if (it.id == updated.id) updated else it }
 
     fun textBounds(annotation: MarkupAnnotation.TextCallout): FloatArray {
-        val width = max(0.12f, annotation.text.length * 0.028f + 0.04f)
-        val height = 0.08f
+        val width = max(0.12f * annotation.scale, annotation.text.length * 0.028f * annotation.scale + 0.04f)
+        val height = 0.08f * annotation.scale
         return floatArrayOf(annotation.x, annotation.y, annotation.x + width, annotation.y + height)
     }
 
@@ -168,6 +169,7 @@ object PhotoMarkup {
                     obj.put("x", annotation.x.toDouble())
                     obj.put("y", annotation.y.toDouble())
                     obj.put("text", annotation.text)
+                    obj.put("scale", annotation.scale.toDouble())
                 }
             }
             array.put(obj)
@@ -220,6 +222,7 @@ object PhotoMarkup {
                             obj.getDouble("x").toFloat(),
                             obj.getDouble("y").toFloat(),
                             obj.optString("text"),
+                            obj.optDouble("scale", 1.0).toFloat(),
                             id,
                         ),
                     )

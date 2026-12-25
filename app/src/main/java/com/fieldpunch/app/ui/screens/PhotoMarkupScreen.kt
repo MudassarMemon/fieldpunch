@@ -24,10 +24,14 @@ import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Circle
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Create
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.NorthEast
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.OpenWith
 import androidx.compose.material.icons.filled.TextFields
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -35,6 +39,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -140,13 +145,42 @@ fun PhotoMarkupScreen(
                 }
             }
             if (ui.editingTextId != null) {
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = ui.textDraft,
-                    onValueChange = viewModel::setTextDraft,
-                    label = { Text("Text") },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
+                var textValue by remember(ui.editingTextId) { mutableStateOf(ui.textDraft) }
+                AlertDialog(
+                    onDismissRequest = { viewModel.cancelTextEdit() },
+                    title = { Text("Edit Text Box") },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            OutlinedTextField(
+                                value = textValue,
+                                onValueChange = { textValue = it },
+                                label = { Text("Text") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text("Font Size: ${(ui.textScale * 100).toInt()}%")
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Button(onClick = { viewModel.decreaseScale() }) { Text("A-") }
+                                    Button(onClick = { viewModel.increaseScale() }) { Text("A+") }
+                                }
+                            }
+                        }
+                    },
+                    confirmButton = {
+                        Button(onClick = { viewModel.commitTextEdit(textValue) }) {
+                            Text("Save")
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { viewModel.cancelTextEdit() }) {
+                            Text("Cancel")
+                        }
+                    },
                 )
             }
             Spacer(Modifier.height(8.dp))
@@ -226,13 +260,30 @@ fun PhotoMarkupScreen(
                 val selected = ui.annotations.firstOrNull { it.id == ui.selectedId }
                 if (selected != null && canvasSize.width > 0) {
                     val rect = PhotoMarkup.selectionRect(selected, canvasSize.width.toFloat(), canvasSize.height.toFloat())
-                    IconButton(
-                        onClick = { viewModel.deleteSelected() },
+                    Row(
                         modifier = Modifier.offset {
-                            IntOffset(rect.right.roundToInt() - 24, (rect.top.roundToInt() - 24).coerceAtLeast(0))
+                            IntOffset(
+                                (rect.right.roundToInt() - if (selected is MarkupAnnotation.TextCallout) 160 else 40).coerceAtLeast(0),
+                                (rect.top.roundToInt() - 24).coerceAtLeast(0)
+                            )
                         },
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(Icons.Default.Close, contentDescription = "Delete markup", tint = Color.White)
+                        if (selected is MarkupAnnotation.TextCallout) {
+                            IconButton(onClick = { viewModel.startEditing(selected) }) {
+                                Icon(Icons.Default.Edit, contentDescription = "Edit text", tint = Color.White)
+                            }
+                            IconButton(onClick = { viewModel.increaseScale() }) {
+                                Icon(Icons.Default.Add, contentDescription = "Increase size", tint = Color.White)
+                            }
+                            IconButton(onClick = { viewModel.decreaseScale() }) {
+                                Icon(Icons.Default.Remove, contentDescription = "Decrease size", tint = Color.White)
+                            }
+                        }
+                        IconButton(onClick = { viewModel.deleteSelected() }) {
+                            Icon(Icons.Default.Close, contentDescription = "Delete markup", tint = Color.White)
+                        }
                     }
                 }
             }
