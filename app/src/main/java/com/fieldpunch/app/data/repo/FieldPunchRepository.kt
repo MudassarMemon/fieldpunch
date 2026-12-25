@@ -197,6 +197,14 @@ class FieldPunchRepository(
         return file.takeIf { it.exists() }
     }
 
+    suspend fun clearProjectCover(projectId: Long, now: Long = System.currentTimeMillis()) {
+        val project = projects.getById(projectId) ?: return
+        if (project.coverFileName.isNotBlank()) {
+            photoStorage.deleteCover(projectId, project.coverFileName)
+        }
+        projects.update(project.copy(coverFileName = "", updatedAt = now))
+    }
+
     suspend fun deleteProject(projectId: Long) {
         val project = projects.getById(projectId) ?: return
         projects.delete(project)

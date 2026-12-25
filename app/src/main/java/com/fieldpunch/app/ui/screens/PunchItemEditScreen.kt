@@ -61,6 +61,7 @@ import com.fieldpunch.app.data.model.PunchStatus
 import com.fieldpunch.app.data.model.UpdateKind
 import com.fieldpunch.app.data.repo.FieldPunchRepository
 import com.fieldpunch.app.ui.Formatters
+import com.fieldpunch.app.ui.PunchItemEditorActions
 import java.io.File
 import java.time.Instant
 import java.time.LocalDate
@@ -282,9 +283,11 @@ fun PunchItemEditScreen(
             Button(onClick = { viewModel.save { onFinished() } }, modifier = Modifier.fillMaxWidth()) {
                 Text("Save")
             }
-            Spacer(Modifier.height(8.dp))
-            OutlinedButton(onClick = { viewModel.saveDraft { onFinished() } }, modifier = Modifier.fillMaxWidth()) {
-                Text("Save Draft")
+            if (PunchItemEditorActions.showSaveDraft(state.itemId)) {
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(onClick = { viewModel.saveDraft { onFinished() } }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Save Draft")
+                }
             }
             Spacer(Modifier.height(8.dp))
             OutlinedButton(onClick = { confirmDelete = true }, modifier = Modifier.fillMaxWidth()) {

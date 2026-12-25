@@ -103,6 +103,37 @@ class PhotoStorage(private val context: Context) {
         return dest.name
     }
 
+    fun pendingCoverFile(): File = File(cameraCacheDir(), "pending_project_cover.jpg")
+
+    fun importPendingCoverFromFile(source: File): File {
+        val dest = pendingCoverFile()
+        PhotoProcessor.processToJpeg(source, dest)
+        return dest
+    }
+
+    fun importPendingCoverFromUri(uri: Uri): File {
+        val dest = pendingCoverFile()
+        val temp = File(cameraCacheDir(), "pending_cover_${UUID.randomUUID()}.bin")
+        context.contentResolver.openInputStream(uri).use { input ->
+            requireNotNull(input) { "Unable to open cover photo URI" }
+            temp.outputStream().use { output -> input.copyTo(output) }
+        }
+        try {
+            PhotoProcessor.processToJpeg(temp, dest)
+        } finally {
+            temp.delete()
+        }
+        return dest
+    }
+
+    fun deleteCover(projectId: Long, fileName: String = "cover.jpg") {
+        coverFile(projectId, fileName).delete()
+    }
+
+    fun deletePendingCover() {
+        pendingCoverFile().delete()
+    }
+
     fun importLogo(uri: Uri): File {
         val dest = logoFile()
         val temp = File(cameraCacheDir(), "logo_${UUID.randomUUID()}.bin")

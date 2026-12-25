@@ -2,11 +2,9 @@ package com.fieldpunch.app.ui.screens
 
 import android.Manifest
 import android.content.pm.PackageManager
-import android.graphics.BitmapFactory
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -17,9 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -41,14 +37,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.fieldpunch.app.ui.ProjectCoverThumb
 import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -136,40 +130,33 @@ fun ProjectEditScreen(
                 modifier = Modifier.fillMaxWidth(),
                 minLines = 3,
             )
-            if (state.id != 0L) {
-                Spacer(Modifier.height(16.dp))
-                Text("Project cover photo")
-                val cover = viewModel.coverFile()
-                val bitmap = remember(cover?.absolutePath, cover?.lastModified(), state.coverFileName) {
-                    cover?.let { BitmapFactory.decodeFile(it.absolutePath) }
-                }
-                if (bitmap != null) {
-                    Spacer(Modifier.height(8.dp))
-                    Image(
-                        bitmap = bitmap.asImageBitmap(),
-                        contentDescription = "Project cover",
-                        modifier = Modifier
-                            .size(120.dp)
-                            .clip(RoundedCornerShape(8.dp)),
-                        contentScale = ContentScale.Crop,
-                    )
-                }
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = {
-                        gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                    }) { Text("Gallery") }
-                    OutlinedButton(onClick = {
-                        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
-                            PackageManager.PERMISSION_GRANTED
-                        if (granted) {
-                            val file = viewModel.cameraCaptureFile()
-                            coverCapture = file
-                            takePicture.launch(FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file))
-                        } else {
-                            cameraPermission.launch(Manifest.permission.CAMERA)
-                        }
-                    }) { Text("Camera") }
+            Spacer(Modifier.height(16.dp))
+            Text("Project cover photo")
+            Spacer(Modifier.height(8.dp))
+            ProjectCoverThumb(
+                cover = viewModel.coverFile(),
+                projectId = state.id,
+                projectName = state.name,
+                size = 72.dp,
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = {
+                    gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                }) { Text("Gallery") }
+                OutlinedButton(onClick = {
+                    val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+                        PackageManager.PERMISSION_GRANTED
+                    if (granted) {
+                        val file = viewModel.cameraCaptureFile()
+                        coverCapture = file
+                        takePicture.launch(FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file))
+                    } else {
+                        cameraPermission.launch(Manifest.permission.CAMERA)
+                    }
+                }) { Text("Camera") }
+                if (viewModel.coverFile() != null) {
+                    OutlinedButton(onClick = { viewModel.clearCover() }) { Text("Remove") }
                 }
             }
             Spacer(Modifier.height(20.dp))

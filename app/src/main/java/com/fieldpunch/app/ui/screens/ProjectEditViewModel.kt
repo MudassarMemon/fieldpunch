@@ -20,6 +20,7 @@ data class ProjectFormState(
     val projectCode: String = "",
     val notes: String = "",
     val coverFileName: String = "",
+    val pendingCoverPath: String = "",
     val trades: List<String> = ConstructionTrades.seeded,
     val subcontractors: List<String> = emptyList(),
     val loaded: Boolean = false,
@@ -43,7 +44,10 @@ class ProjectEditViewModel(
 
     fun coverFile(): File? {
         val current = _state.value
-        if (current.id == 0L || current.coverFileName.isBlank()) return null
+        if (current.id == 0L) {
+            return current.pendingCoverPath.takeIf { it.isNotBlank() }?.let(::File)?.takeIf { it.exists() }
+        }
+        if (current.coverFileName.isBlank()) return null
         return photoStorage.coverFile(current.id, current.coverFileName).takeIf { it.exists() }
     }
 
@@ -55,14 +59,15 @@ class ProjectEditViewModel(
 
     fun setCoverFromUri(uri: Uri) {
         val id = _state.value.id
-        if (id == 0L) {
-            _state.update { it.copy(error = "Save the project before adding a cover photo") }
-            return
-        }
         viewModelScope.launch {
             try {
-                repository.setProjectCoverFromUri(id, uri)
-                reload(id)
+                if (id == 0L) {
+                    val pending = photoStorage.importPendingCoverFromUri(uri)
+                    _state.update { it.copy(pendingCoverPath = pending.absolutePath, error = null) }
+                } else {
+                    repository.setProjectCoverFromUri(id, uri)
+                    reload(id)
+                }
             } catch (t: Throwable) {
                 _state.update { it.copy(error = t.message ?: "Unable to save cover photo") }
             }
@@ -71,17 +76,36 @@ class ProjectEditViewModel(
 
     fun setCoverFromFile(file: File) {
         val id = _state.value.id
+        viewModelScope.launch {
+            try {
+                if (id == 0L) {
+                    val pending = photoStorage.importPendingCoverFromFile(file)
+                    file.delete()
+                    _state.update { it.copy(pendingCoverPath = pending.absolutePath, error = null) }
+                } else {
+                    repository.setProjectCoverFromFile(id, file)
+                    file.delete()
+                    reload(id)
+                }
+            } catch (t: Throwable) {
+                _state.update { it.copy(error = t.message ?: "Unable to save cover photo") }
+            }
+        }
+    }
+
+    fun clearCover() {
+        val id = _state.value.id
         if (id == 0L) {
-            _state.update { it.copy(error = "Save the project before adding a cover photo") }
+            photoStorage.deletePendingCover()
+            _state.update { it.copy(pendingCoverPath = "") }
             return
         }
         viewModelScope.launch {
             try {
-                repository.setProjectCoverFromFile(id, file)
-                file.delete()
+                repository.clearProjectCover(id)
                 reload(id)
             } catch (t: Throwable) {
-                _state.update { it.copy(error = t.message ?: "Unable to save cover photo") }
+                _state.update { it.copy(error = t.message ?: "Unable to remove cover photo") }
             }
         }
     }
@@ -148,7 +172,7 @@ class ProjectEditViewModel(
             _state.update { it.copy(saving = true, error = null) }
             try {
                 val id = if (current.id == 0L) {
-                    repository.createProject(
+                    val created = repository.createProject(
                         name = current.name,
                         siteAddress = current.siteAddress,
                         clientName = current.clientName,
@@ -157,6 +181,12 @@ class ProjectEditViewModel(
                         trades = current.trades,
                         subcontractors = current.subcontractors,
                     )
+                    val pending = current.pendingCoverPath.takeIf { it.isNotBlank() }?.let(::File)
+                    if (pending != null && pending.exists()) {
+                        repository.setProjectCoverFromFile(created, pending)
+                        photoStorage.deletePendingCover()
+                    }
+                    created
                 } else {
                     val existing = repository.getProject(current.id) ?: error("Project not found")
                     repository.updateProject(
@@ -170,7 +200,7 @@ class ProjectEditViewModel(
                     )
                     current.id
                 }
-                _state.update { it.copy(id = id, saving = false) }
+                _state.update { it.copy(id = id, saving = false, pendingCoverPath = "") }
                 onSaved(id)
             } catch (t: Throwable) {
                 _state.update { it.copy(saving = false, error = t.message ?: "Unable to save project") }
@@ -185,6 +215,11 @@ class ProjectEditViewModel(
             repository.deleteProject(id)
             onDeleted()
         }
+    }
+
+    override fun onCleared() {
+        if (_state.value.id == 0L) photoStorage.deletePendingCover()
+        super.onCleared()
     }
 
     private suspend fun reload(id: Long) {

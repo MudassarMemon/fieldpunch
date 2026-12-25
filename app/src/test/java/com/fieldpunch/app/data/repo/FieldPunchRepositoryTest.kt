@@ -308,4 +308,21 @@ class FieldPunchRepositoryTest {
         assertThat(photo.compassHeadingDegrees).isEqualTo(45f)
         assertThat(File(storage.photoFile(projectId, photo.fileName).absolutePath).exists()).isTrue()
     }
+
+    @Test
+    fun projectCoverCanBeSetDuringCreateAndRemovedLater() = runTest {
+        val projectId = repository.createProject("Cover job", "", "", "", "")
+        val source = storage.newCameraCaptureFile()
+        SamplePhotoFactory.writeJobsitePhoto(source, "Cover", "jobsite", 0xFF0F766E.toInt())
+        repository.setProjectCoverFromFile(projectId, source)
+        val saved = repository.getProject(projectId)!!
+        assertThat(saved.coverFileName).isEqualTo("cover.jpg")
+        assertThat(repository.coverFile(saved)?.exists()).isTrue()
+
+        repository.clearProjectCover(projectId)
+        val cleared = repository.getProject(projectId)!!
+        assertThat(cleared.coverFileName).isEmpty()
+        assertThat(repository.coverFile(cleared)).isNull()
+        assertThat(storage.coverFile(projectId).exists()).isFalse()
+    }
 }
