@@ -81,6 +81,30 @@ class PunchItemEditViewModelTest {
     }
 
     @Test
+    fun newItemLoadsRecentProjectLocationsForAutocomplete() = runBlocking {
+        val projectId = repository.createProject("Walk job", "", "", "", "")
+        repository.createItem(
+            projectId, "Older room", "Room 203", "General",
+            PunchPriority.MEDIUM, PunchStatus.OPEN, "", null, "",
+            now = 10,
+        )
+        repository.createItem(
+            projectId, "Latest room", "Lobby", "General",
+            PunchPriority.MEDIUM, PunchStatus.OPEN, "", null, "",
+            now = 20,
+        )
+        val vm = PunchItemEditViewModel(
+            repository,
+            storage,
+            CaptureSessionStore(),
+            projectId,
+            0L,
+        )
+        waitUntil { vm.state.value.projectLocations.isNotEmpty() }
+        assertThat(vm.state.value.projectLocations).containsExactly("Lobby", "Room 203").inOrder()
+    }
+
+    @Test
     fun saveOnExistingDraftKeepsDraftStatus() = runBlocking {
         val projectId = repository.createProject("Draft job", "", "", "", "")
         val itemId = repository.createItem(

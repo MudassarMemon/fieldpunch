@@ -42,6 +42,23 @@ class PunchListGroupingTest {
         assertThat(byStatus.map { it.header }).containsExactly("Draft", "In Progress", "Open").inOrder()
     }
 
+    @Test
+    fun groupsByLocationWithBlankRoomsLast() {
+        val located = listOf(
+            item(1, "Door", "Doors & Hardware", "Pacific Door", "HIGH", "OPEN", location = "Room 203"),
+            item(2, "Leak", "Plumbing", "ABC Plumbing", "URGENT", "IN_PROGRESS", location = "  room 203 "),
+            item(3, "Paint", "Drywall & Paint", "", "LOW", "DRAFT", location = ""),
+            item(4, "Light", "Electrical", "", "MEDIUM", "OPEN", location = "Lobby"),
+            item(5, "Tile", "Finishes", "", "MEDIUM", "OPEN", location = "   "),
+        )
+
+        val byLocation = PunchListGrouping.group(located, PunchGroupBy.LOCATION)
+        assertThat(byLocation.map { it.header }).containsExactly("Lobby", "room 203", "No location").inOrder()
+        assertThat(byLocation.first { it.header == "room 203" }.items.map { it.id }).containsExactly(1L, 2L)
+        assertThat(byLocation.first { it.header == "No location" }.items.map { it.id }).containsExactly(3L, 5L)
+        assertThat(PunchGroupBy.LOCATION.label).isEqualTo("Location / Room")
+    }
+
     private fun item(
         id: Long,
         title: String,
@@ -49,11 +66,13 @@ class PunchListGroupingTest {
         assignee: String,
         priority: String,
         status: String,
+        location: String = "",
     ) = PunchItemEntity(
         id = id,
         projectId = 1,
         itemNumber = id.toInt(),
         title = title,
+        location = location,
         trade = trade,
         assignee = assignee,
         priority = priority,

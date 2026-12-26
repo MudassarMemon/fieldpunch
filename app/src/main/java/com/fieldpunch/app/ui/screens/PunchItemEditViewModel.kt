@@ -13,6 +13,7 @@ import com.fieldpunch.app.data.model.PunchEditSnapshot
 import com.fieldpunch.app.data.model.PunchPriority
 import com.fieldpunch.app.data.model.PunchStatus
 import com.fieldpunch.app.data.repo.FieldPunchRepository
+import com.fieldpunch.app.ui.ProjectLocations
 import com.fieldpunch.app.ui.PunchItemEditorActions
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -28,6 +29,7 @@ data class PunchItemFormState(
     val projectId: Long = 0,
     val title: String = "",
     val location: String = "",
+    val projectLocations: List<String> = emptyList(),
     val selectedTrades: List<String> = listOf("General"),
     val selectedSubs: List<String> = emptyList(),
     val availableTrades: List<String> = emptyList(),
@@ -76,7 +78,8 @@ class PunchItemEditViewModel(
         viewModelScope.launch {
             val trades = repository.getProjectTrades(projectId)
             val subs = repository.getProjectSubcontractors(projectId)
-            _state.update { it.copy(availableTrades = trades, availableSubs = subs) }
+            val locations = ProjectLocations.recent(repository.getItems(projectId))
+            _state.update { it.copy(availableTrades = trades, availableSubs = subs, projectLocations = locations) }
             if (itemId != 0L) {
                 val item = repository.getItem(itemId)
                 if (item == null) {
