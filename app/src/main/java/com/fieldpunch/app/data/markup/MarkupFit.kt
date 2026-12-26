@@ -43,4 +43,48 @@ object MarkupFit {
 
     fun toCanvas(normalizedX: Float, normalizedY: Float, rect: FittedImageRect): Pair<Float, Float> =
         rect.left + normalizedX * rect.width to rect.top + normalizedY * rect.height
+
+    fun applyViewport(
+        x: Float,
+        y: Float,
+        canvasWidth: Float,
+        canvasHeight: Float,
+        zoom: Float,
+        panX: Float,
+        panY: Float,
+    ): Pair<Float, Float> {
+        val cx = canvasWidth / 2f
+        val cy = canvasHeight / 2f
+        val safeZoom = zoom.coerceAtLeast(0.01f)
+        return cx + (x - cx) * safeZoom + panX to cy + (y - cy) * safeZoom + panY
+    }
+
+    fun invertViewport(
+        x: Float,
+        y: Float,
+        canvasWidth: Float,
+        canvasHeight: Float,
+        zoom: Float,
+        panX: Float,
+        panY: Float,
+    ): Pair<Float, Float> {
+        val cx = canvasWidth / 2f
+        val cy = canvasHeight / 2f
+        val safeZoom = zoom.coerceAtLeast(0.01f)
+        return cx + (x - panX - cx) / safeZoom to cy + (y - panY - cy) / safeZoom
+    }
+
+    fun toNormalizedThroughViewport(
+        x: Float,
+        y: Float,
+        rect: FittedImageRect,
+        canvasWidth: Float,
+        canvasHeight: Float,
+        zoom: Float,
+        panX: Float,
+        panY: Float,
+    ): Pair<Float, Float>? {
+        val unzoomed = invertViewport(x, y, canvasWidth, canvasHeight, zoom, panX, panY)
+        return toNormalized(unzoomed.first, unzoomed.second, rect)
+    }
 }

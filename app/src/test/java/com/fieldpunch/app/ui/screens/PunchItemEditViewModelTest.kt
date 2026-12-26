@@ -127,6 +127,37 @@ class PunchItemEditViewModelTest {
         assertThat(repository.getItem(itemId)!!.notes).isEqualTo("still a draft")
     }
 
+    @Test
+    fun untitledDraftSavesBlankTitleAndReopensEmpty() = runBlocking {
+        val projectId = repository.createProject("Untitled job", "", "", "", "")
+        val vm = PunchItemEditViewModel(
+            repository,
+            storage,
+            CaptureSessionStore(),
+            projectId,
+            0L,
+        )
+        waitUntil { vm.state.value.loaded }
+        vm.update { it.copy(location = "Lobby") }
+        var savedId: Long? = null
+        vm.saveDraft { savedId = it }
+        waitUntil { savedId != null }
+        val saved = repository.getItem(savedId!!)!!
+        assertThat(saved.title).isEmpty()
+        assertThat(saved.status).isEqualTo(PunchStatus.DRAFT.name)
+        assertThat(com.fieldpunch.app.ui.PunchTitles.display(saved.title)).isEqualTo("Untitled draft")
+
+        val reopen = PunchItemEditViewModel(
+            repository,
+            storage,
+            CaptureSessionStore(),
+            projectId,
+            saved.id,
+        )
+        waitUntil { reopen.state.value.loaded }
+        assertThat(reopen.state.value.title).isEmpty()
+    }
+
     private suspend fun waitUntil(predicate: () -> Boolean) {
         repeat(50) {
             if (predicate()) return

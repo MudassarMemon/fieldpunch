@@ -357,7 +357,7 @@ class PdfReportExporter(
         val item = slice.row.item
         val textWidth = CONTENT_WIDTH - CARD_PADDING * 2
         if (slice.showDetails) {
-            val title = "#${item.itemNumber}  ${item.title}"
+            val title = "#${item.itemNumber}  ${com.fieldpunch.app.ui.PunchTitles.display(item.title)}"
             canvas.drawText(ellipsize(title, textWidth - 150f, headingPaint()), MARGIN + CARD_PADDING, y + 14f, headingPaint())
             drawBadge(canvas, PAGE_WIDTH - MARGIN - CARD_PADDING - 148f, y, PunchStatus.fromStorage(item.status).label, statusColor(item.status))
             drawBadge(canvas, PAGE_WIDTH - MARGIN - CARD_PADDING - 72f, y, PunchPriority.fromStorage(item.priority).label, priorityColor(item.priority))
@@ -374,14 +374,14 @@ class PdfReportExporter(
             }
         } else if (slice.historyOnly) {
             val label = if (slice.historyContinued) {
-                "#${item.itemNumber}  ${item.title} — history continued"
+                "#${item.itemNumber}  ${com.fieldpunch.app.ui.PunchTitles.display(item.title)} — history continued"
             } else {
-                "#${item.itemNumber}  ${item.title} — updates & history"
+                "#${item.itemNumber}  ${com.fieldpunch.app.ui.PunchTitles.display(item.title)} — updates & history"
             }
             canvas.drawText(ellipsize(label, textWidth, headingPaint()), MARGIN + CARD_PADDING, y + 12f, headingPaint())
             y += 18f
         } else {
-            canvas.drawText("#${item.itemNumber}  ${item.title} (continued)", MARGIN + CARD_PADDING, y + 12f, headingPaint())
+            canvas.drawText("#${item.itemNumber}  ${com.fieldpunch.app.ui.PunchTitles.display(item.title)} (continued)", MARGIN + CARD_PADDING, y + 12f, headingPaint())
             y += 18f
         }
         slice.updates.forEach { update ->

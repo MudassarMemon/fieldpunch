@@ -28,9 +28,6 @@ import com.fieldpunch.app.data.model.UpdateKind
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import java.io.File
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 
 class FieldPunchRepository(
     private val db: FieldPunchDatabase,
@@ -247,7 +244,7 @@ class FieldPunchRepository(
         trades: List<String> = emptyList(),
         subcontractors: List<String> = emptyList(),
     ): Long {
-        require(title.isNotBlank()) { "Title is required" }
+        require(title.isNotBlank() || status == PunchStatus.DRAFT) { "Title is required" }
         val resolvedTrades = normalizeNames(trades.ifEmpty { listOf(trade) }, fallback = "General")
         val resolvedSubs = normalizeNames(
             subcontractors.ifEmpty { listOfNotNull(assignee.trim().takeIf { it.isNotBlank() }) },
@@ -288,10 +285,9 @@ class FieldPunchRepository(
         sessionPhotos: List<SessionPhoto>,
         now: Long = System.currentTimeMillis(),
     ): Long {
-        val title = defaultDraftTitle(now)
         val id = createItem(
             projectId = projectId,
-            title = title,
+            title = "",
             location = "",
             trade = "General",
             priority = PunchPriority.MEDIUM,
@@ -315,7 +311,7 @@ class FieldPunchRepository(
         recordAudit: Boolean = true,
         auditFrom: PunchEditSnapshot? = null,
     ) {
-        require(item.title.isNotBlank()) { "Title is required" }
+        require(item.title.isNotBlank() || item.status == PunchStatus.DRAFT.name) { "Title is required" }
         val existing = items.getById(item.id)
         val resolvedTrades = normalizeNames(
             trades ?: item.trade.split(",").map { it.trim() },
@@ -719,11 +715,6 @@ class FieldPunchRepository(
     }
 
     companion object {
-        private val draftStamp: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
-
-        fun defaultDraftTitle(now: Long = System.currentTimeMillis()): String =
-            "Draft · ${draftStamp.format(Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()))}"
-
         fun sanitizeName(value: String): String =
             value.replace(',', ' ').replace(Regex("\\s+"), " ").trim()
 

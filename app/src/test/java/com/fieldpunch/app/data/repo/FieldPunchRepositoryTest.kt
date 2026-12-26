@@ -215,7 +215,7 @@ class FieldPunchRepositoryTest {
     fun draftAndOpenWorkflowSavesExpectedStatus() = runTest {
         val projectId = repository.createProject("Draft job", "", "", "", "")
         val draftId = repository.createItem(
-            projectId, FieldPunchRepository.defaultDraftTitle(1_700_000_000_000), "", "General",
+            projectId, "", "", "General",
             PunchPriority.MEDIUM, PunchStatus.DRAFT, "", null, "",
         )
         val openId = repository.createItem(
@@ -367,7 +367,8 @@ class FieldPunchRepositoryTest {
         )
         val item = repository.getItem(itemId)!!
         assertThat(item.status).isEqualTo(PunchStatus.DRAFT.name)
-        assertThat(item.title).startsWith("Draft")
+        assertThat(item.title).isEmpty()
+        assertThat(com.fieldpunch.app.ui.PunchTitles.display(item.title)).isEqualTo("Untitled draft")
         val photo = repository.getPhotosForItem(itemId).single()
         assertThat(photo.compassHeadingDegrees).isEqualTo(45f)
         assertThat(File(storage.photoFile(projectId, photo.fileName).absolutePath).exists()).isTrue()

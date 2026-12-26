@@ -32,6 +32,7 @@ sealed class MarkupAnnotation {
         val top: Float,
         val right: Float,
         val bottom: Float,
+        val strokeWidth: Float = MarkupStroke.DEFAULT,
         override val id: String = UUID.randomUUID().toString(),
     ) : MarkupAnnotation()
 
@@ -41,12 +42,14 @@ sealed class MarkupAnnotation {
         val startY: Float,
         val endX: Float,
         val endY: Float,
+        val strokeWidth: Float = MarkupStroke.DEFAULT,
         override val id: String = UUID.randomUUID().toString(),
     ) : MarkupAnnotation()
 
     data class Freehand(
         override val color: Int,
         val points: List<MarkupPoint>,
+        val strokeWidth: Float = MarkupStroke.DEFAULT,
         override val id: String = UUID.randomUUID().toString(),
     ) : MarkupAnnotation()
 
@@ -56,6 +59,10 @@ sealed class MarkupAnnotation {
         val y: Float,
         val text: String,
         val scale: Float = 1.0f,
+        val backgroundColor: Int = MarkupBackgrounds.darkTranslucent,
+        val bold: Boolean = false,
+        val italic: Boolean = false,
+        val underline: Boolean = false,
         override val id: String = UUID.randomUUID().toString(),
     ) : MarkupAnnotation()
 }
@@ -65,14 +72,30 @@ object MarkupColors {
     val yellow = Color.parseColor("#FDD835")
     val blue = Color.parseColor("#1E88E5")
     val white = Color.WHITE
-    val all = listOf("Red" to red, "Yellow" to yellow, "Blue" to blue, "White" to white)
+    val orange = Color.parseColor("#F97316")
+    val black = Color.BLACK
+    val all = listOf("Red" to red, "Yellow" to yellow, "Blue" to blue, "White" to white, "Orange" to orange)
 }
 
 object MarkupEditor {
-    fun hitTest(annotations: List<MarkupAnnotation>, x: Float, y: Float, slop: Float = 0.04f): MarkupAnnotation? =
-        annotations.asReversed().firstOrNull { hits(it, x, y, slop) }
+    fun hitTest(
+        annotations: List<MarkupAnnotation>,
+        x: Float,
+        y: Float,
+        slop: Float = 0.04f,
+        imageWidth: Float = 1000f,
+        imageHeight: Float = 1000f,
+    ): MarkupAnnotation? =
+        annotations.asReversed().firstOrNull { hits(it, x, y, slop, imageWidth, imageHeight) }
 
-    fun hits(annotation: MarkupAnnotation, x: Float, y: Float, slop: Float = 0.04f): Boolean = when (annotation) {
+    fun hits(
+        annotation: MarkupAnnotation,
+        x: Float,
+        y: Float,
+        slop: Float = 0.04f,
+        imageWidth: Float = 1000f,
+        imageHeight: Float = 1000f,
+    ): Boolean = when (annotation) {
         is MarkupAnnotation.Oval -> {
             val cx = (annotation.left + annotation.right) / 2f
             val cy = (annotation.top + annotation.bottom) / 2f
@@ -87,9 +110,15 @@ object MarkupEditor {
             distanceToSegment(x, y, a.x, a.y, b.x, b.y) <= slop
         } || annotation.points.any { hypot((it.x - x).toDouble(), (it.y - y).toDouble()) <= slop }
         is MarkupAnnotation.TextCallout -> {
-            val bounds = textBounds(annotation)
+            val bounds = textBounds(annotation, imageWidth, imageHeight)
             x in (bounds[0] - slop)..(bounds[2] + slop) && y in (bounds[1] - slop)..(bounds[3] + slop)
         }
+    }
+
+    fun hitsResizeHandle(annotation: MarkupAnnotation.Oval, x: Float, y: Float, slop: Float = 0.05f): Boolean {
+        val right = max(annotation.left, annotation.right)
+        val bottom = max(annotation.top, annotation.bottom)
+        return hypot((x - right).toDouble(), (y - bottom).toDouble()) <= slop
     }
 
     fun move(annotation: MarkupAnnotation, dx: Float, dy: Float): MarkupAnnotation = when (annotation) {
@@ -111,17 +140,52 @@ object MarkupEditor {
         is MarkupAnnotation.TextCallout -> annotation.copy(x = annotation.x + dx, y = annotation.y + dy)
     }
 
+    fun resizeOval(annotation: MarkupAnnotation.Oval, handleX: Float, handleY: Float): MarkupAnnotation.Oval {
+        val left = min(annotation.left, annotation.right)
+        val top = min(annotation.top, annotation.bottom)
+        val right = max(handleX, left + 0.04f).coerceAtMost(1f)
+        val bottom = max(handleY, top + 0.04f).coerceAtMost(1f)
+        return annotation.copy(left = left, top = top, right = right, bottom = bottom)
+    }
+
+    fun scaleOval(annotation: MarkupAnnotation.Oval, factor: Float): MarkupAnnotation.Oval {
+        val cx = (annotation.left + annotation.right) / 2f
+        val cy = (annotation.top + annotation.bottom) / 2f
+        val halfW = max((annotation.right - annotation.left) / 2f * factor, 0.02f)
+        val halfH = max((annotation.bottom - annotation.top) / 2f * factor, 0.02f)
+        return annotation.copy(
+            left = (cx - halfW).coerceIn(0f, 1f),
+            top = (cy - halfH).coerceIn(0f, 1f),
+            right = (cx + halfW).coerceIn(0f, 1f),
+            bottom = (cy + halfH).coerceIn(0f, 1f),
+        )
+    }
+
+    fun withStroke(annotation: MarkupAnnotation, strokeWidth: Float): MarkupAnnotation = when (annotation) {
+        is MarkupAnnotation.Oval -> annotation.copy(strokeWidth = strokeWidth)
+        is MarkupAnnotation.Arrow -> annotation.copy(strokeWidth = strokeWidth)
+        is MarkupAnnotation.Freehand -> annotation.copy(strokeWidth = strokeWidth)
+        is MarkupAnnotation.TextCallout -> annotation
+    }
+
+    fun withColor(annotation: MarkupAnnotation, color: Int): MarkupAnnotation = when (annotation) {
+        is MarkupAnnotation.Oval -> annotation.copy(color = color)
+        is MarkupAnnotation.Arrow -> annotation.copy(color = color)
+        is MarkupAnnotation.Freehand -> annotation.copy(color = color)
+        is MarkupAnnotation.TextCallout -> annotation.copy(color = color)
+    }
+
     fun delete(annotations: List<MarkupAnnotation>, id: String): List<MarkupAnnotation> =
         annotations.filterNot { it.id == id }
 
     fun replace(annotations: List<MarkupAnnotation>, updated: MarkupAnnotation): List<MarkupAnnotation> =
         annotations.map { if (it.id == updated.id) updated else it }
 
-    fun textBounds(annotation: MarkupAnnotation.TextCallout): FloatArray {
-        val width = max(0.12f * annotation.scale, annotation.text.length * 0.028f * annotation.scale + 0.04f)
-        val height = 0.08f * annotation.scale
-        return floatArrayOf(annotation.x, annotation.y, annotation.x + width, annotation.y + height)
-    }
+    fun textBounds(
+        annotation: MarkupAnnotation.TextCallout,
+        imageWidth: Float = 1000f,
+        imageHeight: Float = 1000f,
+    ): FloatArray = MarkupText.boundsNorm(annotation, imageWidth, imageHeight)
 
     private fun distanceToSegment(px: Float, py: Float, x1: Float, y1: Float, x2: Float, y2: Float): Float {
         val dx = x2 - x1
@@ -148,6 +212,7 @@ object PhotoMarkup {
                     obj.put("top", annotation.top.toDouble())
                     obj.put("right", annotation.right.toDouble())
                     obj.put("bottom", annotation.bottom.toDouble())
+                    obj.put("strokeWidth", annotation.strokeWidth.toDouble())
                 }
                 is MarkupAnnotation.Arrow -> {
                     obj.put("type", "arrow")
@@ -155,9 +220,11 @@ object PhotoMarkup {
                     obj.put("startY", annotation.startY.toDouble())
                     obj.put("endX", annotation.endX.toDouble())
                     obj.put("endY", annotation.endY.toDouble())
+                    obj.put("strokeWidth", annotation.strokeWidth.toDouble())
                 }
                 is MarkupAnnotation.Freehand -> {
                     obj.put("type", "freehand")
+                    obj.put("strokeWidth", annotation.strokeWidth.toDouble())
                     val points = JSONArray()
                     annotation.points.forEach { point ->
                         points.put(JSONObject().put("x", point.x.toDouble()).put("y", point.y.toDouble()))
@@ -170,6 +237,11 @@ object PhotoMarkup {
                     obj.put("y", annotation.y.toDouble())
                     obj.put("text", annotation.text)
                     obj.put("scale", annotation.scale.toDouble())
+                    obj.put("textColor", annotation.color)
+                    obj.put("backgroundColor", annotation.backgroundColor)
+                    obj.put("bold", annotation.bold)
+                    obj.put("italic", annotation.italic)
+                    obj.put("underline", annotation.underline)
                 }
             }
             array.put(obj)
@@ -185,6 +257,7 @@ object PhotoMarkup {
                 val obj = array.getJSONObject(i)
                 val color = obj.optInt("color", MarkupColors.red)
                 val id = obj.optString("id").ifBlank { UUID.randomUUID().toString() }
+                val stroke = obj.optDouble("strokeWidth", MarkupStroke.DEFAULT.toDouble()).toFloat()
                 when (obj.optString("type")) {
                     "oval" -> add(
                         MarkupAnnotation.Oval(
@@ -193,6 +266,7 @@ object PhotoMarkup {
                             obj.getDouble("top").toFloat(),
                             obj.getDouble("right").toFloat(),
                             obj.getDouble("bottom").toFloat(),
+                            stroke,
                             id,
                         ),
                     )
@@ -203,6 +277,7 @@ object PhotoMarkup {
                             obj.getDouble("startY").toFloat(),
                             obj.getDouble("endX").toFloat(),
                             obj.getDouble("endY").toFloat(),
+                            stroke,
                             id,
                         ),
                     )
@@ -214,18 +289,27 @@ object PhotoMarkup {
                                 add(MarkupPoint(point.getDouble("x").toFloat(), point.getDouble("y").toFloat()))
                             }
                         }
-                        add(MarkupAnnotation.Freehand(color, points, id))
+                        add(MarkupAnnotation.Freehand(color, points, stroke, id))
                     }
-                    "text" -> add(
-                        MarkupAnnotation.TextCallout(
-                            color,
-                            obj.getDouble("x").toFloat(),
-                            obj.getDouble("y").toFloat(),
-                            obj.optString("text"),
-                            obj.optDouble("scale", 1.0).toFloat(),
-                            id,
-                        ),
-                    )
+                    "text" -> {
+                        val modern = obj.has("textColor") || obj.has("backgroundColor")
+                        val textColor = if (modern) obj.optInt("textColor", color) else MarkupText.contrastingText(color)
+                        val background = if (modern) obj.optInt("backgroundColor", MarkupBackgrounds.darkTranslucent) else color
+                        add(
+                            MarkupAnnotation.TextCallout(
+                                color = textColor,
+                                x = obj.getDouble("x").toFloat(),
+                                y = obj.getDouble("y").toFloat(),
+                                text = obj.optString("text"),
+                                scale = obj.optDouble("scale", 1.0).toFloat(),
+                                backgroundColor = background,
+                                bold = obj.optBoolean("bold", false),
+                                italic = obj.optBoolean("italic", false),
+                                underline = obj.optBoolean("underline", false),
+                                id = id,
+                            ),
+                        )
+                    }
                 }
             }
         }
@@ -257,8 +341,8 @@ object PhotoMarkup {
         annotations: List<MarkupAnnotation>,
         selectedId: String? = null,
     ) {
-        val stroke = max(4f, width / 180f)
         annotations.forEach { annotation ->
+            val stroke = MarkupStroke.px(strokeOf(annotation), width)
             val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = annotation.color
                 style = Paint.Style.STROKE
@@ -311,37 +395,23 @@ object PhotoMarkup {
                         canvas.drawPath(path, paint)
                     }
                 }
-                is MarkupAnnotation.TextCallout -> {
-                    val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = if (annotation.color == Color.WHITE) Color.BLACK else Color.WHITE
-                        textSize = max(28f, width / 22f)
-                    }
-                    val padding = textPaint.textSize * 0.4f
-                    val textWidth = textPaint.measureText(annotation.text)
-                    val left = annotation.x * width
-                    val top = annotation.y * height
-                    val bubble = RectF(
-                        left,
-                        top,
-                        left + textWidth + padding * 2,
-                        top + textPaint.textSize + padding * 2,
-                    )
-                    val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = annotation.color
-                        style = Paint.Style.FILL
-                    }
-                    canvas.drawRoundRect(bubble, padding, padding, fill)
-                    canvas.drawText(annotation.text, left + padding, top + padding + textPaint.textSize * 0.8f, textPaint)
-                }
+                is MarkupAnnotation.TextCallout -> MarkupText.draw(canvas, annotation, width, height)
             }
             if (annotation.id == selectedId) {
                 val highlight = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = Color.parseColor("#FFEB3B")
+                    color = Color.parseColor("#F97316")
                     style = Paint.Style.STROKE
-                    strokeWidth = stroke * 0.7f
+                    strokeWidth = max(3f, stroke * 0.6f)
                 }
                 val box = selectionRect(annotation, width, height)
                 canvas.drawRect(box, highlight)
+                if (annotation is MarkupAnnotation.Oval) {
+                    val handle = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = Color.parseColor("#F97316")
+                        style = Paint.Style.FILL
+                    }
+                    canvas.drawCircle(box.right, box.bottom, max(10f, width / 80f), handle)
+                }
             }
         }
     }
@@ -369,9 +439,13 @@ object PhotoMarkup {
                 (ys.maxOrNull() ?: 0f) * height,
             )
         }
-        is MarkupAnnotation.TextCallout -> {
-            val bounds = MarkupEditor.textBounds(annotation)
-            RectF(bounds[0] * width, bounds[1] * height, bounds[2] * width, bounds[3] * height)
-        }
+        is MarkupAnnotation.TextCallout -> MarkupText.boundsPx(annotation, width, height)
+    }
+
+    fun strokeOf(annotation: MarkupAnnotation): Float = when (annotation) {
+        is MarkupAnnotation.Oval -> annotation.strokeWidth
+        is MarkupAnnotation.Arrow -> annotation.strokeWidth
+        is MarkupAnnotation.Freehand -> annotation.strokeWidth
+        is MarkupAnnotation.TextCallout -> MarkupStroke.DEFAULT
     }
 }

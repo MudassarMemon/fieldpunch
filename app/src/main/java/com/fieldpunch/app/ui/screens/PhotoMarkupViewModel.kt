@@ -8,9 +8,12 @@ import com.fieldpunch.app.data.capture.CaptureSessionStore
 import com.fieldpunch.app.data.files.PhotoProcessor
 import com.fieldpunch.app.data.files.PhotoStorage
 import com.fieldpunch.app.data.markup.MarkupAnnotation
+import com.fieldpunch.app.data.markup.MarkupBackgrounds
 import com.fieldpunch.app.data.markup.MarkupColors
 import com.fieldpunch.app.data.markup.MarkupEditor
 import com.fieldpunch.app.data.markup.MarkupPoint
+import com.fieldpunch.app.data.markup.MarkupStroke
+import com.fieldpunch.app.data.markup.MarkupText
 import com.fieldpunch.app.data.markup.MarkupTool
 import com.fieldpunch.app.data.markup.PhotoMarkup
 import com.fieldpunch.app.data.repo.FieldPunchRepository
@@ -26,6 +29,7 @@ data class PhotoMarkupUi(
     val annotations: List<MarkupAnnotation> = emptyList(),
     val tool: MarkupTool = MarkupTool.FREEHAND,
     val color: Int = MarkupColors.red,
+    val strokeWidth: Float = MarkupStroke.PRESETS[1].second,
     val selectedId: String? = null,
     val editingTextId: String? = null,
     val textDraft: String = "",
@@ -58,7 +62,33 @@ class PhotoMarkupViewModel(
     }
 
     fun setTool(tool: MarkupTool) = _ui.update { it.copy(tool = tool, selectedId = if (tool == MarkupTool.SELECT) it.selectedId else null) }
-    fun setColor(color: Int) = _ui.update { it.copy(color = color) }
+    fun setColor(color: Int) {
+        _ui.update { state ->
+            val selected = state.annotations.firstOrNull { it.id == state.selectedId }
+            if (selected != null) {
+                state.copy(
+                    color = color,
+                    annotations = MarkupEditor.replace(state.annotations, MarkupEditor.withColor(selected, color)),
+                )
+            } else {
+                state.copy(color = color)
+            }
+        }
+    }
+
+    fun setStrokeWidth(strokeWidth: Float) {
+        _ui.update { state ->
+            val selected = state.annotations.firstOrNull { it.id == state.selectedId }
+            if (selected != null && selected !is MarkupAnnotation.TextCallout) {
+                state.copy(
+                    strokeWidth = strokeWidth,
+                    annotations = MarkupEditor.replace(state.annotations, MarkupEditor.withStroke(selected, strokeWidth)),
+                )
+            } else {
+                state.copy(strokeWidth = strokeWidth)
+            }
+        }
+    }
 
     fun undo() {
         _ui.update { state ->
@@ -74,13 +104,22 @@ class PhotoMarkupViewModel(
 
     fun tapAt(x: Float, y: Float) {
         val state = _ui.value
-        val hit = MarkupEditor.hitTest(state.annotations, x, y)
+        val imageWidth = state.image?.width?.toFloat() ?: 1000f
+        val imageHeight = state.image?.height?.toFloat() ?: 1000f
+        val hit = MarkupEditor.hitTest(state.annotations, x, y, imageWidth = imageWidth, imageHeight = imageHeight)
         if (hit != null) {
             _ui.update { it.copy(selectedId = hit.id, editingTextId = null) }
             return
         }
         if (state.tool == MarkupTool.TEXT) {
-            val annotation = MarkupAnnotation.TextCallout(state.color, x, y, "Text", scale = 1.0f)
+            val annotation = MarkupAnnotation.TextCallout(
+                color = MarkupColors.white,
+                x = x,
+                y = y,
+                text = "Text",
+                scale = 1.0f,
+                backgroundColor = MarkupBackgrounds.darkTranslucent,
+            )
             _ui.update {
                 it.copy(
                     annotations = it.annotations + annotation,
@@ -107,6 +146,12 @@ class PhotoMarkupViewModel(
         }
     }
 
+    fun startEditingSelected() {
+        val selected = _ui.value.annotations.firstOrNull { it.id == _ui.value.selectedId } as? MarkupAnnotation.TextCallout
+            ?: return
+        startEditing(selected)
+    }
+
     fun cancelTextEdit() {
         _ui.update { it.copy(editingTextId = null) }
     }
@@ -124,29 +169,28 @@ class PhotoMarkupViewModel(
         }
     }
 
-    fun increaseScale() {
-        val selectedId = _ui.value.selectedId ?: return
-        _ui.update { state ->
-            val current = state.annotations.firstOrNull { it.id == selectedId } as? MarkupAnnotation.TextCallout
-                ?: return@update state
-            val newScale = (current.scale + 0.2f).coerceAtMost(2.5f)
-            state.copy(
-                textScale = newScale,
-                annotations = MarkupEditor.replace(state.annotations, current.copy(scale = newScale)),
-            )
-        }
-    }
+    fun increaseScale() = nudgeScale(grow = true)
 
-    fun decreaseScale() {
+    fun decreaseScale() = nudgeScale(grow = false)
+
+    fun setTextBackground(color: Int) = updateSelectedText { it.copy(backgroundColor = color) }
+
+    fun toggleBold() = updateSelectedText { it.copy(bold = !it.bold) }
+
+    fun toggleItalic() = updateSelectedText { it.copy(italic = !it.italic) }
+
+    fun toggleUnderline() = updateSelectedText { it.copy(underline = !it.underline) }
+
+    fun growSelectedCircle() = scaleSelectedCircle(1.15f)
+
+    fun shrinkSelectedCircle() = scaleSelectedCircle(0.87f)
+
+    fun resizeSelectedCircle(handleX: Float, handleY: Float) {
         val selectedId = _ui.value.selectedId ?: return
         _ui.update { state ->
-            val current = state.annotations.firstOrNull { it.id == selectedId } as? MarkupAnnotation.TextCallout
+            val current = state.annotations.firstOrNull { it.id == selectedId } as? MarkupAnnotation.Oval
                 ?: return@update state
-            val newScale = (current.scale - 0.2f).coerceAtLeast(0.6f)
-            state.copy(
-                textScale = newScale,
-                annotations = MarkupEditor.replace(state.annotations, current.copy(scale = newScale)),
-            )
+            state.copy(annotations = MarkupEditor.replace(state.annotations, MarkupEditor.resizeOval(current, handleX, handleY)))
         }
     }
 
@@ -184,6 +228,37 @@ class PhotoMarkupViewModel(
 
     fun saveMarkup(onDone: () -> Unit) {
         persistCurrent(onDone)
+    }
+
+    private fun nudgeScale(grow: Boolean) {
+        val selectedId = _ui.value.selectedId ?: return
+        _ui.update { state ->
+            val current = state.annotations.firstOrNull { it.id == selectedId } as? MarkupAnnotation.TextCallout
+                ?: return@update state
+            val newScale = MarkupText.nextScale(current.scale, grow)
+            state.copy(
+                textScale = newScale,
+                annotations = MarkupEditor.replace(state.annotations, current.copy(scale = newScale)),
+            )
+        }
+    }
+
+    private fun updateSelectedText(transform: (MarkupAnnotation.TextCallout) -> MarkupAnnotation.TextCallout) {
+        val selectedId = _ui.value.selectedId ?: return
+        _ui.update { state ->
+            val current = state.annotations.firstOrNull { it.id == selectedId } as? MarkupAnnotation.TextCallout
+                ?: return@update state
+            state.copy(annotations = MarkupEditor.replace(state.annotations, transform(current)))
+        }
+    }
+
+    private fun scaleSelectedCircle(factor: Float) {
+        val selectedId = _ui.value.selectedId ?: return
+        _ui.update { state ->
+            val current = state.annotations.firstOrNull { it.id == selectedId } as? MarkupAnnotation.Oval
+                ?: return@update state
+            state.copy(annotations = MarkupEditor.replace(state.annotations, MarkupEditor.scaleOval(current, factor)))
+        }
     }
 
     private fun persistCurrent(onDone: () -> Unit) {
@@ -266,6 +341,7 @@ fun markupFromDrag(
     endX: Float,
     endY: Float,
     freehand: List<MarkupPoint>,
+    strokeWidth: Float = MarkupStroke.DEFAULT,
 ): MarkupAnnotation? = when (tool) {
     MarkupTool.OVAL -> MarkupAnnotation.Oval(
         color,
@@ -273,8 +349,9 @@ fun markupFromDrag(
         minOf(startY, endY),
         maxOf(startX, endX),
         maxOf(startY, endY),
+        strokeWidth,
     )
-    MarkupTool.ARROW -> MarkupAnnotation.Arrow(color, startX, startY, endX, endY)
-    MarkupTool.FREEHAND -> if (freehand.size >= 2) MarkupAnnotation.Freehand(color, freehand) else null
+    MarkupTool.ARROW -> MarkupAnnotation.Arrow(color, startX, startY, endX, endY, strokeWidth)
+    MarkupTool.FREEHAND -> if (freehand.size >= 2) MarkupAnnotation.Freehand(color, freehand, strokeWidth) else null
     MarkupTool.TEXT, MarkupTool.SELECT -> null
 }

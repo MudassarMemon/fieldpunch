@@ -210,7 +210,11 @@ fun PhotoCaptureScreen(
                 if (ui.photos.isNotEmpty()) {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(ui.photos, key = { it.id }) { photo ->
-                            SessionFilmThumb(photo = photo, onClick = { onMarkupSessionPhoto(photo.id) })
+                            SessionFilmThumb(
+                                photo = photo,
+                                onClick = { onMarkupSessionPhoto(photo.id) },
+                                onRemove = { viewModel.removePhoto(photo.id) },
+                            )
                         }
                     }
                     Spacer(Modifier.height(10.dp))
@@ -330,17 +334,40 @@ fun UnsavedCreationDialog(
 }
 
 @Composable
-private fun SessionFilmThumb(photo: SessionPhoto, onClick: () -> Unit) {
+private fun SessionFilmThumb(photo: SessionPhoto, onClick: () -> Unit, onRemove: () -> Unit) {
     val bitmap by rememberSampledBitmap(photo.displayFile, maxEdge = 256)
-    if (bitmap != null) {
-        Image(
-            bitmap = bitmap!!,
-            contentDescription = "Captured photo",
+    Box(modifier = Modifier.size(80.dp)) {
+        if (bitmap != null) {
+            Image(
+                bitmap = bitmap!!,
+                contentDescription = "Captured photo",
+                modifier = Modifier
+                    .size(72.dp)
+                    .align(Alignment.BottomStart)
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(onClick = onClick),
+                contentScale = ContentScale.Crop,
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .size(72.dp)
+                    .align(Alignment.BottomStart)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color(0xFF2A303C)),
+            )
+        }
+        Box(
             modifier = Modifier
-                .size(72.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .clickable(onClick = onClick),
-            contentScale = ContentScale.Crop,
-        )
+                .align(Alignment.TopEnd)
+                .size(32.dp)
+                .clip(CircleShape)
+                .background(Color(0xE6111317))
+                .border(1.dp, Color.White, CircleShape)
+                .clickable(onClick = onRemove),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text("×", color = Color.White, style = MaterialTheme.typography.titleMedium)
+        }
     }
 }

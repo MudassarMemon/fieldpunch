@@ -55,7 +55,7 @@ object CsvExporter {
             rows += listOf(
                 project.name,
                 item.itemNumber.toString(),
-                item.title,
+                com.fieldpunch.app.ui.PunchTitles.display(item.title),
                 item.location,
                 trades.joinToString("; "),
                 PunchPriority.fromStorage(item.priority).label,

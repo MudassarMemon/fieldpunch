@@ -211,7 +211,7 @@ class PunchItemEditViewModel(
                 autosaveJob?.cancel()
                 val current = _state.value
                 val toSave = current.copy(status = PunchItemEditorActions.statusForSave(current.itemId, current.status))
-                if (toSave.title.isBlank()) {
+                if (toSave.title.isBlank() && toSave.status != PunchStatus.DRAFT) {
                     _state.update { it.copy(error = "Title is required") }
                     return@launch
                 }
@@ -231,9 +231,8 @@ class PunchItemEditViewModel(
             try {
                 autosaveJob?.cancel()
                 val current = _state.value
-                val title = current.title.ifBlank { FieldPunchRepository.defaultDraftTitle() }
-                val draft = current.copy(title = title, status = PunchStatus.DRAFT)
-                _state.update { it.copy(title = title, status = PunchStatus.DRAFT) }
+                val draft = current.copy(title = current.title.trim(), status = PunchStatus.DRAFT)
+                _state.update { it.copy(title = draft.title, status = PunchStatus.DRAFT) }
                 val id = persist(draft, recordAudit = true)
                 session.photos.clear()
                 session.dirtyDetails = false
@@ -248,7 +247,7 @@ class PunchItemEditViewModel(
         viewModelScope.launch {
             autosaveJob?.cancel()
             val current = _state.value
-            if (current.itemId != 0L && current.title.isNotBlank()) {
+            if (current.itemId != 0L && (current.title.isNotBlank() || current.status == PunchStatus.DRAFT)) {
                 try {
                     persist(current, recordAudit = true)
                 } catch (_: Throwable) {
@@ -314,7 +313,7 @@ class PunchItemEditViewModel(
         autosaveJob = viewModelScope.launch {
             delay(400.milliseconds)
             val current = _state.value
-            if (current.itemId != 0L && current.title.isNotBlank()) {
+            if (current.itemId != 0L && (current.title.isNotBlank() || current.status == PunchStatus.DRAFT)) {
                 try {
                     persist(current, recordAudit = false)
                 } catch (_: Throwable) {

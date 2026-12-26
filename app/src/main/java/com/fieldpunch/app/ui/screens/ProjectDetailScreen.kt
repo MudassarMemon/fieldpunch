@@ -23,6 +23,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
@@ -73,6 +75,7 @@ import com.fieldpunch.app.ui.JobsiteStatusPill
 import com.fieldpunch.app.ui.JobsiteThumbShape
 import com.fieldpunch.app.ui.JobsiteTopAppBar
 import com.fieldpunch.app.ui.PunchGroupBy
+import com.fieldpunch.app.ui.PunchTitles
 import com.fieldpunch.app.ui.jobsiteCardBorder
 import com.fieldpunch.app.ui.rememberSampledBitmap
 import com.fieldpunch.app.ui.theme.JobsiteColors
@@ -224,11 +227,35 @@ fun ProjectDetailScreen(
             containerColor = JobsiteColors.Card,
             contentColor = JobsiteColors.OnCanvas,
         ) {
-            Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 28.dp)) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 28.dp),
+            ) {
                 Text("Filter & Group By", style = MaterialTheme.typography.titleMedium, color = JobsiteColors.OnCanvas)
                 Spacer(Modifier.height(12.dp))
+                Text("Group by", style = MaterialTheme.typography.labelLarge, color = JobsiteColors.Muted)
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    PunchGroupBy.entries.forEach { group ->
+                        JobsiteFilterChip(
+                            selected = ui.filters.groupBy == group,
+                            onClick = { viewModel.setGroupBy(group) },
+                            label = group.label,
+                        )
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
                 Text("Status", style = MaterialTheme.typography.labelLarge, color = JobsiteColors.Muted)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     JobsiteFilterChip(selected = ui.filters.status == null, onClick = { viewModel.setStatus(null) }, label = "All")
                     PunchStatus.entries.forEach { status ->
                         JobsiteFilterChip(
@@ -240,7 +267,11 @@ fun ProjectDetailScreen(
                 }
                 Spacer(Modifier.height(12.dp))
                 Text("Trade", style = MaterialTheme.typography.labelLarge, color = JobsiteColors.Muted)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     JobsiteFilterChip(selected = ui.filters.trade == null, onClick = { viewModel.setTrade(null) }, label = "All trades")
                     ui.trades.forEach { trade ->
                         JobsiteFilterChip(
@@ -252,24 +283,17 @@ fun ProjectDetailScreen(
                 }
                 Spacer(Modifier.height(12.dp))
                 Text("Priority", style = MaterialTheme.typography.labelLarge, color = JobsiteColors.Muted)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     JobsiteFilterChip(selected = ui.filters.priority == null, onClick = { viewModel.setPriority(null) }, label = "All")
                     PunchPriority.entries.forEach { priority ->
                         JobsiteFilterChip(
                             selected = ui.filters.priority == priority,
                             onClick = { viewModel.setPriority(priority) },
                             label = priority.label,
-                        )
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
-                Text("Group by", style = MaterialTheme.typography.labelLarge, color = JobsiteColors.Muted)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PunchGroupBy.entries.forEach { group ->
-                        JobsiteFilterChip(
-                            selected = ui.filters.groupBy == group,
-                            onClick = { viewModel.setGroupBy(group) },
-                            label = group.label,
                         )
                     }
                 }
@@ -393,7 +417,7 @@ private fun PunchItemCard(
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
-                        "#${item.itemNumber}  ${item.title}",
+                        "#${item.itemNumber}  ${PunchTitles.display(item.title)}",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = JobsiteColors.OnCanvas,

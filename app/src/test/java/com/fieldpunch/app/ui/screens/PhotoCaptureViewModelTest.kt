@@ -113,6 +113,31 @@ class PhotoCaptureViewModelTest {
         assertThat(repository.getUpdates(itemId).none { it.body == "Re-walk photos attached" }).isTrue()
     }
 
+    @Test
+    fun removePhotoDeletesBatchItemAndTempFiles() = runBlocking {
+        val projectId = repository.createProject("Filmstrip job", "", "", "", "")
+        session.reset(projectId)
+        val keep = sessionPhoto("keep")
+        val drop = sessionPhoto("drop")
+        session.add(keep)
+        session.add(drop)
+        val vm = PhotoCaptureViewModel(
+            repository,
+            storage,
+            session,
+            FieldMetadataCapture(context),
+            projectId,
+            null,
+            null,
+        )
+        vm.removePhoto(drop.id)
+        assertThat(session.photos.map { it.id }).containsExactly(keep.id)
+        assertThat(drop.originalFile.exists()).isFalse()
+        assertThat(keep.originalFile.exists()).isTrue()
+        assertThat(vm.ui.value.photos.map { it.id }).containsExactly(keep.id)
+        Unit
+    }
+
     private fun sessionPhoto(label: String): SessionPhoto {
         val file = storage.newSessionFile()
         SamplePhotoFactory.writeJobsitePhoto(file, "Session", label, 0xFF1D4ED8.toInt())

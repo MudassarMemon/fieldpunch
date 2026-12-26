@@ -45,4 +45,10 @@ class CaptureSessionStore {
     fun add(photo: SessionPhoto) {
         photos += photo
     }
+
+    fun remove(id: String): SessionPhoto? {
+        val index = photos.indexOfFirst { it.id == id }
+        if (index < 0) return null
+        return photos.removeAt(index)
+    }
 }

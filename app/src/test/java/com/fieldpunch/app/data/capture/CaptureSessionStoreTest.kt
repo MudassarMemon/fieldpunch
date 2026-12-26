@@ -28,4 +28,27 @@ class CaptureSessionStoreTest {
         assertThat(store.projectId).isEqualTo(7)
         assertThat(store.hasUnsavedCreation()).isFalse()
     }
+
+    @Test
+    fun removeDropsOnlyTheMatchingBatchPhoto() {
+        val store = CaptureSessionStore()
+        store.reset(projectId = 3)
+        val first = SessionPhoto(
+            id = "one",
+            originalFile = File("a.jpg"),
+            displayFile = File("a.jpg"),
+            metadata = PhotoMetadata(1L),
+        )
+        val second = SessionPhoto(
+            id = "two",
+            originalFile = File("b.jpg"),
+            displayFile = File("b.jpg"),
+            metadata = PhotoMetadata(2L),
+        )
+        store.add(first)
+        store.add(second)
+        assertThat(store.remove("one")?.id).isEqualTo("one")
+        assertThat(store.photos.map { it.id }).containsExactly("two")
+        assertThat(store.remove("missing")).isNull()
+    }
 }

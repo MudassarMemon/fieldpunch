@@ -114,6 +114,15 @@ class PhotoCaptureViewModel(
         publish()
     }
 
+    fun removePhoto(id: String) {
+        val removed = session.remove(id) ?: return
+        removed.originalFile.delete()
+        if (removed.displayFile.absolutePath != removed.originalFile.absolutePath) {
+            removed.displayFile.delete()
+        }
+        publish()
+    }
+
     fun hasUnsavedCreation(): Boolean = session.hasUnsavedCreation()
 
     fun discardSession() {

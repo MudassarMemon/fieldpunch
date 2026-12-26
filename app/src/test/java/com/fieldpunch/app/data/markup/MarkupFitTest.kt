@@ -45,4 +45,55 @@ class MarkupFitTest {
         assertThat(bottomRight!!.first).isWithin(0.001f).of(1f)
         assertThat(bottomRight.second).isWithin(0.001f).of(1f)
     }
+
+    @Test
+    fun zoomedAndPannedTouchesMapBackIntoNormalizedImageSpace() {
+        val rect = MarkupFit.fitCenter(
+            canvasWidth = 400f,
+            canvasHeight = 800f,
+            imageWidth = 1600f,
+            imageHeight = 900f,
+        )
+        val zoom = 2.5f
+        val panX = 30f
+        val panY = -18f
+        val imageCenter = MarkupFit.toCanvas(0.5f, 0.5f, rect)
+        val displayed = MarkupFit.applyViewport(
+            imageCenter.first,
+            imageCenter.second,
+            canvasWidth = 400f,
+            canvasHeight = 800f,
+            zoom = zoom,
+            panX = panX,
+            panY = panY,
+        )
+        val mapped = MarkupFit.toNormalizedThroughViewport(
+            displayed.first,
+            displayed.second,
+            rect,
+            canvasWidth = 400f,
+            canvasHeight = 800f,
+            zoom = zoom,
+            panX = panX,
+            panY = panY,
+        )
+        assertThat(mapped).isNotNull()
+        assertThat(mapped!!.first).isWithin(0.001f).of(0.5f)
+        assertThat(mapped.second).isWithin(0.001f).of(0.5f)
+
+        val topLeft = MarkupFit.toCanvas(0f, 0f, rect)
+        val zoomedTopLeft = MarkupFit.applyViewport(topLeft.first, topLeft.second, 400f, 800f, zoom, panX, panY)
+        val mappedTopLeft = MarkupFit.toNormalizedThroughViewport(
+            zoomedTopLeft.first,
+            zoomedTopLeft.second,
+            rect,
+            400f,
+            800f,
+            zoom,
+            panX,
+            panY,
+        )
+        assertThat(mappedTopLeft!!.first).isWithin(0.001f).of(0f)
+        assertThat(mappedTopLeft.second).isWithin(0.001f).of(0f)
+    }
 }

@@ -121,6 +121,22 @@ class CsvExporterTest {
         assertThat(csv).contains("Draft")
     }
 
+    @Test
+    fun untitledDraftExportsDisplayTitle() {
+        val project = ProjectEntity(id = 1, name = "Drafts", createdAt = 1, updatedAt = 1)
+        val item = PunchItemEntity(
+            id = 3,
+            projectId = 1,
+            itemNumber = 2,
+            title = "",
+            status = "DRAFT",
+            createdAt = 1,
+            updatedAt = 1,
+        )
+        val csv = CsvExporter.export(project, listOf(item), emptyMap())
+        assertThat(csv).contains("Untitled draft")
+    }
+
     private fun parseCsv(text: String): List<List<String>> {
         val rows = mutableListOf<List<String>>()
         val current = mutableListOf<String>()

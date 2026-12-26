@@ -17,6 +17,7 @@ import com.fieldpunch.app.export.pdf.PdfExportOptions
 import com.fieldpunch.app.ui.PunchGroupBy
 import com.fieldpunch.app.ui.PunchListGroup
 import com.fieldpunch.app.ui.PunchListGrouping
+import com.fieldpunch.app.ui.PunchTitles
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -80,8 +81,13 @@ class ProjectDetailViewModel(
                 item.trade == quad.filters.trade
             val priorityOk = quad.filters.priority == null || item.priority == quad.filters.priority.name
             val q = quad.filters.query.trim()
-            val queryOk = q.isEmpty() || listOf(item.title, item.location, item.trade, item.assignee, item.notes)
-                .any { it.contains(q, ignoreCase = true) }
+            val queryOk = q.isEmpty() || listOf(
+                PunchTitles.display(item.title),
+                item.location,
+                item.trade,
+                item.assignee,
+                item.notes,
+            ).any { it.contains(q, ignoreCase = true) }
             statusOk && tradeOk && priorityOk && queryOk
         }
         ProjectDetailUi(
