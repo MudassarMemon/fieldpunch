@@ -54,6 +54,7 @@ fun ProjectEditScreen(
     onBack: () -> Unit,
     onSaved: (Long) -> Unit,
     onDeleted: () -> Unit,
+    onOpenRecentlyDeleted: () -> Unit = {},
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -225,6 +226,16 @@ fun ProjectEditScreen(
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("Save project") }
             if (state.id != 0L) {
+                Spacer(Modifier.height(12.dp))
+                JobsiteOutlinedButton(onClick = onOpenRecentlyDeleted, modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        if (state.deletedCount > 0) {
+                            "Recently Deleted (${state.deletedCount})"
+                        } else {
+                            "Recently Deleted"
+                        },
+                    )
+                }
                 Spacer(Modifier.height(12.dp))
                 JobsiteOutlinedButton(onClick = { confirmDelete = true }, modifier = Modifier.fillMaxWidth()) {
                     Text("Delete Project")

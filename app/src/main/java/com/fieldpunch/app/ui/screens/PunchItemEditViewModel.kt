@@ -56,6 +56,7 @@ class PunchItemEditViewModel(
     private val session: CaptureSessionStore,
     private val projectId: Long,
     itemId: Long,
+    private val onItemSoftDeleted: (itemId: Long, itemNumber: Int) -> Unit = { _, _ -> },
 ) : ViewModel() {
     private val _state = MutableStateFlow(
         PunchItemFormState(
@@ -84,6 +85,8 @@ class PunchItemEditViewModel(
                 val item = repository.getItem(itemId)
                 if (item == null) {
                     _state.update { it.copy(loaded = true, error = "Punch item not found") }
+                } else if (item.deletedAt != null) {
+                    _state.update { it.copy(loaded = true, error = "This item is in Recently Deleted") }
                 } else {
                     val selectedTrades = repository.getItemTrades(item.id).ifEmpty { listOf(item.trade) }
                     val selectedSubs = repository.getItemSubcontractors(item.id).map { it.subcontractorName }
@@ -292,7 +295,10 @@ class PunchItemEditViewModel(
             return
         }
         viewModelScope.launch {
-            repository.deleteItem(id)
+            val deleted = repository.deleteItem(id)
+            if (deleted != null) {
+                onItemSoftDeleted(deleted.id, deleted.itemNumber)
+            }
             onDeleted()
         }
     }

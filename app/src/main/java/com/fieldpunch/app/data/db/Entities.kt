@@ -14,6 +14,7 @@ data class ProjectEntity(
     val projectCode: String = "",
     val notes: String = "",
     val coverFileName: String = "",
+    val nextItemNumber: Int = 1,
     val createdAt: Long,
     val updatedAt: Long,
 )
@@ -44,6 +45,7 @@ data class PunchItemEntity(
     val notes: String = "",
     val createdAt: Long,
     val updatedAt: Long,
+    val deletedAt: Long? = null,
 )
 
 @Entity(

@@ -102,8 +102,10 @@ class FieldPunchRepositoryTest {
         assertThat(paint).hasSize(1)
 
         repository.deleteItem(itemId)
-        assertThat(repository.getItem(itemId)).isNull()
+        val deleted = repository.getItem(itemId)!!
+        assertThat(deleted.deletedAt).isNotNull()
         assertThat(repository.getItems(projectId)).hasSize(2)
+        assertThat(repository.getDeletedItems(projectId)).hasSize(1)
     }
 
     @Test
@@ -129,7 +131,7 @@ class FieldPunchRepositoryTest {
     }
 
     @Test
-    fun deletingItemRemovesItsPhotoFiles() = runTest {
+    fun deletingItemKeepsPhotoFilesUntilPermanentDelete() = runTest {
         val projectId = repository.createProject("Item delete", "", "", "", "")
         val itemId = repository.createItem(
             projectId, "Crack", "Slab", "Concrete & Masonry", PunchPriority.MEDIUM, PunchStatus.OPEN, "", null, "",
@@ -139,7 +141,10 @@ class FieldPunchRepositoryTest {
         }
         val fileName = repository.getPhotosForItem(itemId).first().fileName
         repository.deleteItem(itemId)
+        assertThat(storage.photoFile(projectId, fileName).exists()).isTrue()
+        repository.permanentlyDeleteItem(itemId)
         assertThat(storage.photoFile(projectId, fileName).exists()).isFalse()
+        assertThat(repository.getItem(itemId)).isNull()
     }
 
     @Test

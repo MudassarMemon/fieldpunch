@@ -44,8 +44,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -62,6 +69,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fieldpunch.app.data.db.PunchItemEntity
 import com.fieldpunch.app.data.model.PunchPriority
 import com.fieldpunch.app.data.model.PunchStatus
+import com.fieldpunch.app.data.model.RecentlyDeleted
+import com.fieldpunch.app.data.model.RecentlyDeletedNotices
 import com.fieldpunch.app.export.ExportKind
 import com.fieldpunch.app.export.pdf.PdfExportOptions
 import com.fieldpunch.app.ui.Formatters
@@ -86,17 +95,35 @@ import java.io.File
 @Composable
 fun ProjectDetailScreen(
     viewModel: ProjectDetailViewModel,
+    notices: RecentlyDeletedNotices,
     onBack: () -> Unit,
     onOpenSettings: () -> Unit,
     onAddItem: () -> Unit,
     onOpenItem: (Long) -> Unit,
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
+    val notice by notices.notice.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var showExport by remember { mutableStateOf(false) }
     var showFilters by remember { mutableStateOf(false) }
     var saveMessage by remember { mutableStateOf<String?>(null) }
+    val snackbarHostState = remember { SnackbarHostState() }
+    val projectId = ui.project?.id
+
+    LaunchedEffect(notice, projectId) {
+        val current = notice ?: return@LaunchedEffect
+        if (projectId == null || current.projectId != projectId) return@LaunchedEffect
+        val result = snackbarHostState.showSnackbar(
+            message = "Item #${current.itemNumber} moved to Recently Deleted",
+            actionLabel = "Undo",
+            duration = SnackbarDuration.Long,
+        )
+        if (result == SnackbarResult.ActionPerformed) {
+            viewModel.restoreItem(current.itemId)
+        }
+        notices.clear()
+    }
 
     val saveLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
         if (uri != null) {
@@ -133,6 +160,7 @@ fun ProjectDetailScreen(
                 icon = Icons.Default.Add,
             )
         },
+        snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { padding ->
         Column(
             modifier = Modifier
@@ -206,14 +234,21 @@ fun ProjectDetailScreen(
                         }
                     }
                     items(group.items, key = { "${group.header.orEmpty()}-${it.id}" }) { item ->
-                        val photoCount = ui.photos.count { it.punchItemId == item.id && it.updateId == null }
-                        PunchItemCard(
-                            item = item,
-                            photoCount = photoCount,
-                            leadPhoto = viewModel.leadPhotoFile(item.id, ui.photos),
-                            onOpen = { onOpenItem(item.id) },
-                            onCycleStatus = { viewModel.cycleStatus(item.id) },
-                        )
+                        if (item.deletedAt != null) {
+                            DeletedPunchItemRow(
+                                item = item,
+                                onRestore = { viewModel.restoreItem(item.id) },
+                            )
+                        } else {
+                            val photoCount = ui.photos.count { it.punchItemId == item.id && it.updateId == null }
+                            PunchItemCard(
+                                item = item,
+                                photoCount = photoCount,
+                                leadPhoto = viewModel.leadPhotoFile(item.id, ui.photos),
+                                onOpen = { onOpenItem(item.id) },
+                                onCycleStatus = { viewModel.cycleStatus(item.id) },
+                            )
+                        }
                     }
                 }
             }
@@ -297,6 +332,28 @@ fun ProjectDetailScreen(
                         )
                     }
                 }
+                Spacer(Modifier.height(16.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        if (ui.deletedCount > 0) "Show deleted (${ui.deletedCount})" else "Show deleted",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = JobsiteColors.OnCanvas,
+                    )
+                    Switch(
+                        checked = ui.filters.showDeleted,
+                        onCheckedChange = viewModel::setShowDeleted,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = JobsiteColors.OnAccent,
+                            checkedTrackColor = JobsiteColors.SafetyOrange,
+                            uncheckedThumbColor = JobsiteColors.Muted,
+                            uncheckedTrackColor = JobsiteColors.Input,
+                        ),
+                    )
+                }
                 Spacer(Modifier.height(24.dp))
             }
         }
@@ -362,6 +419,32 @@ private fun StatusCount(label: String, count: Int, color: androidx.compose.ui.gr
             fontWeight = FontWeight.Bold,
             color = color,
         )
+    }
+}
+
+@Composable
+private fun DeletedPunchItemRow(
+    item: PunchItemEntity,
+    onRestore: () -> Unit,
+) {
+    val remaining = item.deletedAt?.let { RecentlyDeleted.compactRemainingLabel(it) } ?: "Deleted"
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(JobsiteColors.Input)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(
+            "#${item.itemNumber} · Deleted · $remaining",
+            style = MaterialTheme.typography.bodyMedium,
+            color = JobsiteColors.Muted,
+            modifier = Modifier.weight(1f),
+        )
+        TextButton(onClick = onRestore) {
+            Text("Restore", color = JobsiteColors.SafetyOrange)
+        }
     }
 }
 

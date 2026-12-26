@@ -5,6 +5,7 @@ import com.fieldpunch.app.data.capture.CaptureSessionStore
 import com.fieldpunch.app.data.capture.FieldMetadataCapture
 import com.fieldpunch.app.data.db.FieldPunchDatabase
 import com.fieldpunch.app.data.files.PhotoStorage
+import com.fieldpunch.app.data.model.RecentlyDeletedNotices
 import com.fieldpunch.app.data.repo.FieldPunchRepository
 import com.fieldpunch.app.data.repo.SettingsRepository
 import com.fieldpunch.app.data.sample.SampleProjectSeeder
@@ -38,4 +39,5 @@ class AppContainer(app: Application) {
     val exportService: ExportService = ExportService(app, repository, settingsRepository, photoStorage)
     val captureSession: CaptureSessionStore = CaptureSessionStore()
     val metadataCapture: FieldMetadataCapture = FieldMetadataCapture(app)
+    val recentlyDeletedNotices: RecentlyDeletedNotices = RecentlyDeletedNotices()
 }

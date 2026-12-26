@@ -19,7 +19,7 @@ import com.fieldpunch.app.data.model.ConstructionTrades
         PunchItemSubcontractorEntity::class,
         PunchUpdateEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = true,
 )
 abstract class FieldPunchDatabase : RoomDatabase() {
@@ -199,9 +199,22 @@ abstract class FieldPunchDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE punch_items ADD COLUMN deletedAt INTEGER")
+                db.execSQL("ALTER TABLE projects ADD COLUMN nextItemNumber INTEGER NOT NULL DEFAULT 1")
+                db.execSQL(
+                    """
+                    UPDATE projects SET nextItemNumber =
+                      COALESCE((SELECT MAX(itemNumber) FROM punch_items WHERE projectId = projects.id), 0) + 1
+                    """.trimIndent(),
+                )
+            }
+        }
+
         fun create(context: Context): FieldPunchDatabase =
             Room.databaseBuilder(context.applicationContext, FieldPunchDatabase::class.java, NAME)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .build()
 
         fun createInMemory(context: Context): FieldPunchDatabase =

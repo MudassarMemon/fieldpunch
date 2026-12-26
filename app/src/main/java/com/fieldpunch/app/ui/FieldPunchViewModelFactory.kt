@@ -10,6 +10,7 @@ import com.fieldpunch.app.ui.screens.ProjectDetailViewModel
 import com.fieldpunch.app.ui.screens.ProjectEditViewModel
 import com.fieldpunch.app.ui.screens.ProjectListViewModel
 import com.fieldpunch.app.ui.screens.PunchItemEditViewModel
+import com.fieldpunch.app.ui.screens.RecentlyDeletedViewModel
 import com.fieldpunch.app.ui.screens.SettingsViewModel
 
 class FieldPunchViewModelFactory(
@@ -31,6 +32,8 @@ class FieldPunchViewModelFactory(
                 ProjectEditViewModel(container.repository, container.photoStorage, projectId)
             modelClass.isAssignableFrom(ProjectDetailViewModel::class.java) ->
                 ProjectDetailViewModel(container.repository, container.exportService, container.photoStorage, projectId)
+            modelClass.isAssignableFrom(RecentlyDeletedViewModel::class.java) ->
+                RecentlyDeletedViewModel(container.repository, projectId)
             modelClass.isAssignableFrom(PunchItemEditViewModel::class.java) ->
                 PunchItemEditViewModel(
                     container.repository,
@@ -38,6 +41,9 @@ class FieldPunchViewModelFactory(
                     container.captureSession,
                     projectId,
                     itemId,
+                    onItemSoftDeleted = { deletedId, itemNumber ->
+                        container.recentlyDeletedNotices.publish(projectId, deletedId, itemNumber)
+                    },
                 )
             modelClass.isAssignableFrom(PhotoPreviewViewModel::class.java) ->
                 PhotoPreviewViewModel(container.repository, photoId)

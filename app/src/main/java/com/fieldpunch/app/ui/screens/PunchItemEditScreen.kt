@@ -431,7 +431,7 @@ fun PunchItemEditScreen(
             onDismissRequest = { confirmDelete = false },
             containerColor = JobsiteColors.Card,
             title = { Text(if (creating) "Discard item?" else "Delete punch item?") },
-            text = { Text(if (creating) "Captured photos and details for this item will be discarded." else "Photos attached to this item will also be removed.") },
+            text = { Text(if (creating) "Captured photos and details for this item will be discarded." else "This item will move to Recently Deleted for 30 days. Photos stay attached until it is permanently deleted.") },
             confirmButton = {
                 TextButton(onClick = {
                     confirmDelete = false

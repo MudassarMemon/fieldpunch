@@ -40,11 +40,29 @@ interface ProjectDao {
 
 @Dao
 interface PunchItemDao {
-    @Query("SELECT * FROM punch_items WHERE projectId = :projectId ORDER BY itemNumber ASC")
+    @Query("SELECT * FROM punch_items WHERE projectId = :projectId AND deletedAt IS NULL ORDER BY itemNumber ASC")
     fun observeByProject(projectId: Long): Flow<List<PunchItemEntity>>
 
-    @Query("SELECT * FROM punch_items WHERE projectId = :projectId ORDER BY itemNumber ASC")
+    @Query("SELECT * FROM punch_items WHERE projectId = :projectId AND deletedAt IS NULL ORDER BY itemNumber ASC")
     suspend fun getByProject(projectId: Long): List<PunchItemEntity>
+
+    @Query("SELECT * FROM punch_items WHERE projectId = :projectId ORDER BY itemNumber ASC")
+    fun observeAllByProject(projectId: Long): Flow<List<PunchItemEntity>>
+
+    @Query("SELECT * FROM punch_items WHERE projectId = :projectId ORDER BY itemNumber ASC")
+    suspend fun getAllByProject(projectId: Long): List<PunchItemEntity>
+
+    @Query("SELECT * FROM punch_items WHERE projectId = :projectId AND deletedAt IS NOT NULL ORDER BY itemNumber ASC")
+    fun observeDeletedByProject(projectId: Long): Flow<List<PunchItemEntity>>
+
+    @Query("SELECT * FROM punch_items WHERE projectId = :projectId AND deletedAt IS NOT NULL ORDER BY itemNumber ASC")
+    suspend fun getDeletedByProject(projectId: Long): List<PunchItemEntity>
+
+    @Query("SELECT * FROM punch_items WHERE deletedAt IS NOT NULL AND deletedAt <= :cutoff")
+    suspend fun getExpiredDeleted(cutoff: Long): List<PunchItemEntity>
+
+    @Query("SELECT COUNT(*) FROM punch_items WHERE projectId = :projectId AND deletedAt IS NOT NULL")
+    fun observeDeletedCount(projectId: Long): Flow<Int>
 
     @Query("SELECT * FROM punch_items WHERE id = :id")
     fun observeById(id: Long): Flow<PunchItemEntity?>
@@ -73,13 +91,14 @@ interface PunchItemDao {
     @Query("SELECT COALESCE(MAX(itemNumber), 0) FROM punch_items WHERE projectId = :projectId")
     suspend fun maxItemNumber(projectId: Long): Int
 
-    @Query("SELECT COUNT(*) FROM punch_items WHERE projectId = :projectId AND status = :status")
+    @Query("SELECT COUNT(*) FROM punch_items WHERE projectId = :projectId AND status = :status AND deletedAt IS NULL")
     suspend fun countByStatus(projectId: Long, status: String): Int
 
     @Query(
         """
         SELECT COUNT(*) FROM punch_items
         WHERE projectId = :projectId
+          AND deletedAt IS NULL
           AND (:status IS NULL OR status = :status)
           AND (:trade IS NULL OR trade = :trade OR trade LIKE '%' || :trade || '%')
           AND (:priority IS NULL OR priority = :priority)
@@ -105,6 +124,7 @@ interface PunchItemDao {
         """
         SELECT * FROM punch_items
         WHERE projectId = :projectId
+          AND deletedAt IS NULL
           AND (:status IS NULL OR status = :status)
           AND (:trade IS NULL OR trade = :trade OR trade LIKE '%' || :trade || '%')
           AND (:priority IS NULL OR priority = :priority)

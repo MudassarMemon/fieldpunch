@@ -26,6 +26,8 @@ import com.fieldpunch.app.ui.screens.ProjectEditViewModel
 import com.fieldpunch.app.ui.screens.ProjectListScreen
 import com.fieldpunch.app.ui.screens.ProjectListViewModel
 import com.fieldpunch.app.ui.screens.PunchItemEditScreen
+import com.fieldpunch.app.ui.screens.RecentlyDeletedScreen
+import com.fieldpunch.app.ui.screens.RecentlyDeletedViewModel
 import com.fieldpunch.app.ui.screens.PunchItemEditViewModel
 import com.fieldpunch.app.ui.screens.SettingsScreen
 import com.fieldpunch.app.ui.screens.SettingsViewModel
@@ -95,6 +97,20 @@ private fun FieldPunchNav(container: AppContainer) {
                 onDeleted = {
                     nav.popBackStack("projects", inclusive = false)
                 },
+                onOpenRecentlyDeleted = { nav.navigate("project/$projectId/recently-deleted") },
+            )
+        }
+        composable(
+            route = "project/{projectId}/recently-deleted",
+            arguments = listOf(navArgument("projectId") { type = NavType.LongType }),
+        ) { entry ->
+            val projectId = entry.arguments?.getLong("projectId") ?: 0L
+            val vm: RecentlyDeletedViewModel = viewModel(
+                factory = FieldPunchViewModelFactory(container, projectId = projectId),
+            )
+            RecentlyDeletedScreen(
+                viewModel = vm,
+                onBack = { nav.popBackStack() },
             )
         }
         composable(
@@ -107,6 +123,7 @@ private fun FieldPunchNav(container: AppContainer) {
             )
             ProjectDetailScreen(
                 viewModel = vm,
+                notices = container.recentlyDeletedNotices,
                 onBack = { nav.popBackStack() },
                 onOpenSettings = { nav.navigate("project/$projectId/edit") },
                 onAddItem = {

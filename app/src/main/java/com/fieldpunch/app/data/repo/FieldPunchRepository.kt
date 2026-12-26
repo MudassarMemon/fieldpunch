@@ -1,5 +1,6 @@
 package com.fieldpunch.app.data.repo
 
+import androidx.room.withTransaction
 import com.fieldpunch.app.data.capture.SessionPhoto
 import com.fieldpunch.app.data.db.FieldPunchDatabase
 import com.fieldpunch.app.data.db.PhotoEntity
@@ -24,6 +25,7 @@ import com.fieldpunch.app.data.model.PunchEditAudit
 import com.fieldpunch.app.data.model.PunchEditSnapshot
 import com.fieldpunch.app.data.model.PunchPriority
 import com.fieldpunch.app.data.model.PunchStatus
+import com.fieldpunch.app.data.model.RecentlyDeleted
 import com.fieldpunch.app.data.model.UpdateKind
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -54,6 +56,12 @@ class FieldPunchRepository(
 
     fun observeItems(projectId: Long): Flow<List<PunchItemEntity>> = items.observeByProject(projectId)
 
+    fun observeAllItems(projectId: Long): Flow<List<PunchItemEntity>> = items.observeAllByProject(projectId)
+
+    fun observeDeletedItems(projectId: Long): Flow<List<PunchItemEntity>> = items.observeDeletedByProject(projectId)
+
+    fun observeDeletedCount(projectId: Long): Flow<Int> = items.observeDeletedCount(projectId)
+
     fun observeItem(id: Long): Flow<PunchItemEntity?> = items.observeById(id)
 
     fun observePhotos(punchItemId: Long): Flow<List<PhotoEntity>> = photos.observeByItem(punchItemId)
@@ -81,6 +89,10 @@ class FieldPunchRepository(
     suspend fun getPhoto(id: Long): PhotoEntity? = photos.getById(id)
 
     suspend fun getItems(projectId: Long): List<PunchItemEntity> = items.getByProject(projectId)
+
+    suspend fun getAllItems(projectId: Long): List<PunchItemEntity> = items.getAllByProject(projectId)
+
+    suspend fun getDeletedItems(projectId: Long): List<PunchItemEntity> = items.getDeletedByProject(projectId)
 
     suspend fun getPhotosForItem(punchItemId: Long): List<PhotoEntity> = photos.getByItem(punchItemId)
 
@@ -169,7 +181,14 @@ class FieldPunchRepository(
 
     suspend fun updateProject(project: ProjectEntity, now: Long = System.currentTimeMillis()) {
         require(project.name.isNotBlank()) { "Project name is required" }
-        projects.update(project.copy(name = project.name.trim(), updatedAt = now))
+        val existing = projects.getById(project.id)
+        projects.update(
+            project.copy(
+                name = project.name.trim(),
+                nextItemNumber = existing?.nextItemNumber ?: project.nextItemNumber,
+                updatedAt = now,
+            ),
+        )
     }
 
     suspend fun setProjectCoverFromFile(projectId: Long, source: File, now: Long = System.currentTimeMillis()) {
@@ -251,23 +270,27 @@ class FieldPunchRepository(
         )
         resolvedTrades.forEach { addProjectTrade(projectId, it) }
         resolvedSubs.forEach { addProjectSubcontractor(projectId, it) }
-        val number = items.maxItemNumber(projectId) + 1
-        val id = items.insert(
-            PunchItemEntity(
-                projectId = projectId,
-                itemNumber = number,
-                title = title.trim(),
-                location = location.trim(),
-                trade = resolvedTrades.joinToString(", "),
-                priority = priority.name,
-                status = status.name,
-                assignee = resolvedSubs.joinToString(", "),
-                dueDateEpochDay = dueDateEpochDay,
-                notes = notes.trim(),
-                createdAt = now,
-                updatedAt = now,
-            ),
-        )
+        val id = db.withTransaction {
+            val project = projects.getById(projectId) ?: error("Project not found")
+            val number = maxOf(project.nextItemNumber.coerceAtLeast(1), items.maxItemNumber(projectId) + 1)
+            projects.update(project.copy(nextItemNumber = number + 1, updatedAt = now))
+            items.insert(
+                PunchItemEntity(
+                    projectId = projectId,
+                    itemNumber = number,
+                    title = title.trim(),
+                    location = location.trim(),
+                    trade = resolvedTrades.joinToString(", "),
+                    priority = priority.name,
+                    status = status.name,
+                    assignee = resolvedSubs.joinToString(", "),
+                    dueDateEpochDay = dueDateEpochDay,
+                    notes = notes.trim(),
+                    createdAt = now,
+                    updatedAt = now,
+                ),
+            )
+        }
         replaceItemTrades(id, resolvedTrades)
         replaceItemSubcontractors(id, resolvedSubs, existing = emptyList())
         addUpdate(
@@ -411,13 +434,42 @@ class FieldPunchRepository(
         touchProject(item.projectId, now)
     }
 
-    suspend fun deleteItem(itemId: Long) {
+    suspend fun deleteItem(itemId: Long, now: Long = System.currentTimeMillis()): PunchItemEntity? {
+        val item = items.getById(itemId) ?: return null
+        if (item.deletedAt != null) return item
+        val deleted = item.copy(deletedAt = now, updatedAt = now)
+        items.update(deleted)
+        touchProject(item.projectId, now)
+        return deleted
+    }
+
+    suspend fun restoreItem(itemId: Long, now: Long = System.currentTimeMillis()): PunchItemEntity? {
+        val item = items.getById(itemId) ?: return null
+        if (item.deletedAt == null) return item
+        val restored = item.copy(deletedAt = null, updatedAt = now)
+        items.update(restored)
+        touchProject(item.projectId, now)
+        return restored
+    }
+
+    suspend fun permanentlyDeleteItem(itemId: Long) {
         val item = items.getById(itemId) ?: return
         val itemPhotos = photos.getAllForItem(itemId)
         items.delete(item)
         itemPhotos.forEach { deletePhotoFiles(it) }
         touchProject(item.projectId)
         cleanupProjectOrphans(item.projectId)
+    }
+
+    suspend fun emptyRecentlyDeleted(projectId: Long) {
+        getDeletedItems(projectId).forEach { permanentlyDeleteItem(it.id) }
+    }
+
+    suspend fun purgeExpiredDeletedItems(now: Long = System.currentTimeMillis()): Int {
+        val cutoff = now - RecentlyDeleted.RETENTION_MS
+        val expired = items.getExpiredDeleted(cutoff)
+        expired.forEach { permanentlyDeleteItem(it.id) }
+        return expired.size
     }
 
     suspend fun addPhotoFromFile(
@@ -586,6 +638,7 @@ class FieldPunchRepository(
     }
 
     suspend fun cleanupAllOrphans(): Int {
+        purgeExpiredDeletedItems()
         val projectIds = projects.getAll().map { it.id }.toSet()
         val known = photos.getAll().groupBy { it.projectId }.mapValues { entry ->
             entry.value.flatMap { photoFileNames(it) }.toSet()
@@ -739,7 +792,7 @@ class FieldPunchRepository(
             var open = 0
             var inProgress = 0
             var closed = 0
-            itemList.forEach { item ->
+            itemList.filter { it.deletedAt == null }.forEach { item ->
                 when (PunchStatus.fromStorage(item.status)) {
                     PunchStatus.DRAFT -> draft++
                     PunchStatus.OPEN -> open++

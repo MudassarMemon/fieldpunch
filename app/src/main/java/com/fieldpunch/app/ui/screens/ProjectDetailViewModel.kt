@@ -32,9 +32,10 @@ data class ItemFilters(
     val trade: String? = null,
     val priority: PunchPriority? = null,
     val groupBy: PunchGroupBy = PunchGroupBy.NONE,
+    val showDeleted: Boolean = false,
 ) {
     val hasActiveFilters: Boolean
-        get() = status != null || trade != null || priority != null || groupBy != PunchGroupBy.NONE
+        get() = status != null || trade != null || priority != null || groupBy != PunchGroupBy.NONE || showDeleted
 }
 
 data class ProjectDetailUi(
@@ -48,6 +49,9 @@ data class ProjectDetailUi(
     val exporting: Boolean = false,
     val exportError: String? = null,
     val lastExport: ExportArtifact? = null,
+    val deletedCount: Int = 0,
+    val undoItemId: Long? = null,
+    val undoItemNumber: Int? = null,
 )
 
 class ProjectDetailViewModel(
@@ -64,7 +68,7 @@ class ProjectDetailViewModel(
     val ui: StateFlow<ProjectDetailUi> = combine(
         combine(
             repository.observeProject(projectId),
-            repository.observeItems(projectId),
+            repository.observeAllItems(projectId),
             repository.observeProjectPhotos(projectId),
             filters,
         ) { project, items, photos, filterState ->
@@ -74,8 +78,11 @@ class ProjectDetailViewModel(
         exportError,
         lastExport,
     ) { quad, isExporting, error, artifact ->
-        val filtered = quad.items.filter { item ->
-            val statusOk = quad.filters.status == null || PunchStatus.fromStorage(item.status) == quad.filters.status
+        val activeItems = quad.items.filter { it.deletedAt == null }
+        val source = if (quad.filters.showDeleted) quad.items else activeItems
+        val filtered = source.filter { item ->
+            val deletedVisible = item.deletedAt == null || quad.filters.showDeleted
+            val statusOk = item.deletedAt != null || quad.filters.status == null || PunchStatus.fromStorage(item.status) == quad.filters.status
             val tradeOk = quad.filters.trade == null ||
                 item.trade.split(",").map { it.trim() }.any { it == quad.filters.trade } ||
                 item.trade == quad.filters.trade
@@ -88,15 +95,15 @@ class ProjectDetailViewModel(
                 item.assignee,
                 item.notes,
             ).any { it.contains(q, ignoreCase = true) }
-            statusOk && tradeOk && priorityOk && queryOk
-        }
+            deletedVisible && statusOk && tradeOk && priorityOk && queryOk
+        }.sortedBy { it.itemNumber }
         ProjectDetailUi(
             project = quad.project,
             items = filtered,
             groups = PunchListGrouping.group(filtered, quad.filters.groupBy),
             photos = quad.photos,
-            counts = FieldPunchRepository.countsFor(quad.items),
-            trades = quad.items.flatMap { it.trade.split(",").map { trade -> trade.trim() } }
+            counts = FieldPunchRepository.countsFor(activeItems),
+            trades = activeItems.flatMap { it.trade.split(",").map { trade -> trade.trim() } }
                 .filter { it.isNotBlank() }
                 .distinct()
                 .sorted(),
@@ -104,11 +111,15 @@ class ProjectDetailViewModel(
             exporting = isExporting,
             exportError = error,
             lastExport = artifact,
+            deletedCount = quad.items.count { it.deletedAt != null },
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ProjectDetailUi())
 
     init {
-        viewModelScope.launch { repository.cleanupProjectOrphans(projectId) }
+        viewModelScope.launch {
+            repository.purgeExpiredDeletedItems()
+            repository.cleanupProjectOrphans(projectId)
+        }
     }
 
     fun leadPhotoFile(itemId: Long, photos: List<PhotoEntity>): File? {
@@ -135,6 +146,14 @@ class ProjectDetailViewModel(
 
     fun setGroupBy(groupBy: PunchGroupBy) {
         filters.value = filters.value.copy(groupBy = groupBy)
+    }
+
+    fun setShowDeleted(showDeleted: Boolean) {
+        filters.value = filters.value.copy(showDeleted = showDeleted)
+    }
+
+    fun restoreItem(itemId: Long) {
+        viewModelScope.launch { repository.restoreItem(itemId) }
     }
 
     fun cycleStatus(itemId: Long) {

@@ -26,6 +26,7 @@ data class ProjectFormState(
     val loaded: Boolean = false,
     val error: String? = null,
     val saving: Boolean = false,
+    val deletedCount: Int = 0,
 )
 
 class ProjectEditViewModel(
@@ -39,6 +40,12 @@ class ProjectEditViewModel(
     init {
         if (projectId != 0L) {
             viewModelScope.launch { reload(projectId) }
+            viewModelScope.launch {
+                repository.purgeExpiredDeletedItems()
+                repository.observeDeletedCount(projectId).collect { count ->
+                    _state.update { it.copy(deletedCount = count) }
+                }
+            }
         }
     }
 
@@ -238,6 +245,7 @@ class ProjectEditViewModel(
                 trades = repository.getProjectTrades(project.id),
                 subcontractors = repository.getProjectSubcontractors(project.id),
                 loaded = true,
+                deletedCount = _state.value.deletedCount,
             )
         }
     }
