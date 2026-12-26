@@ -111,34 +111,28 @@ private fun FieldPunchNav(container: AppContainer) {
                 onOpenSettings = { nav.navigate("project/$projectId/edit") },
                 onAddItem = {
                     container.captureSession.beginNewPunchSession(projectId)
-                    nav.navigate("project/$projectId/capture?walk=false&itemId=0&rewalk=0&walkIds=")
+                    nav.navigate("project/$projectId/capture?itemId=0&rewalk=0")
                 },
                 onOpenItem = { itemId -> nav.navigate("project/$projectId/item/$itemId") },
             )
         }
         composable(
-            route = "project/{projectId}/capture?walk={walk}&itemId={itemId}&rewalk={rewalk}&walkIds={walkIds}",
+            route = "project/{projectId}/capture?itemId={itemId}&rewalk={rewalk}",
             arguments = listOf(
                 navArgument("projectId") { type = NavType.LongType },
-                navArgument("walk") { type = NavType.BoolType; defaultValue = false },
                 navArgument("itemId") { type = NavType.LongType; defaultValue = 0L },
                 navArgument("rewalk") { type = NavType.LongType; defaultValue = 0L },
-                navArgument("walkIds") { type = NavType.StringType; defaultValue = "" },
             ),
         ) { entry ->
             val projectId = entry.arguments?.getLong("projectId") ?: 0L
-            val walk = entry.arguments?.getBoolean("walk") ?: false
             val itemId = entry.arguments?.getLong("itemId") ?: 0L
             val rewalk = entry.arguments?.getLong("rewalk") ?: 0L
-            val walkIds = parseIds(entry.arguments?.getString("walkIds"))
             val vm: PhotoCaptureViewModel = viewModel(
                 factory = FieldPunchViewModelFactory(
                     container,
                     projectId = projectId,
-                    walkMode = walk,
                     attachToItemId = itemId.takeIf { it != 0L },
                     rewalkItemId = rewalk.takeIf { it != 0L },
-                    walkPhotoIds = walkIds,
                 ),
             )
             PhotoCaptureScreen(
@@ -149,7 +143,7 @@ private fun FieldPunchNav(container: AppContainer) {
                     if (previous.contains("/item/new")) {
                         nav.popBackStack()
                     } else {
-                        nav.navigate("project/$projectId/item/new?walkIds=")
+                        nav.navigate("project/$projectId/item/new")
                     }
                 },
                 onAttached = { attachedId ->
@@ -191,16 +185,14 @@ private fun FieldPunchNav(container: AppContainer) {
             )
         }
         composable(
-            route = "project/{projectId}/item/new?walkIds={walkIds}",
+            route = "project/{projectId}/item/new",
             arguments = listOf(
                 navArgument("projectId") { type = NavType.LongType },
-                navArgument("walkIds") { type = NavType.StringType; defaultValue = "" },
             ),
         ) { entry ->
             val projectId = entry.arguments?.getLong("projectId") ?: 0L
-            val walkIds = parseIds(entry.arguments?.getString("walkIds"))
             val vm: PunchItemEditViewModel = viewModel(
-                factory = FieldPunchViewModelFactory(container, projectId = projectId, walkPhotoIds = walkIds),
+                factory = FieldPunchViewModelFactory(container, projectId = projectId),
             )
             PunchItemEditScreen(
                 viewModel = vm,
@@ -213,7 +205,7 @@ private fun FieldPunchNav(container: AppContainer) {
                 onMarkupSessionPhoto = { sessionPhotoId ->
                     nav.navigate("project/$projectId/markup?photoId=0&index=0&sessionPhotoId=$sessionPhotoId")
                 },
-                onAddPhotos = { nav.navigate("project/$projectId/capture?walk=false&itemId=0&rewalk=0&walkIds=") },
+                onAddPhotos = { nav.navigate("project/$projectId/capture?itemId=0&rewalk=0") },
                 onAddRewalk = { },
                 onDeleted = { popToProject(projectId) },
             )
@@ -241,11 +233,11 @@ private fun FieldPunchNav(container: AppContainer) {
                 onMarkupSessionPhoto = { },
                 onAddPhotos = {
                     container.captureSession.reset(projectId, attachToItemId = itemId)
-                    nav.navigate("project/$projectId/capture?walk=false&itemId=$itemId&rewalk=0&walkIds=")
+                    nav.navigate("project/$projectId/capture?itemId=$itemId&rewalk=0")
                 },
                 onAddRewalk = {
                     container.captureSession.reset(projectId, rewalkUpdateForItemId = itemId)
-                    nav.navigate("project/$projectId/capture?walk=false&itemId=0&rewalk=$itemId&walkIds=")
+                    nav.navigate("project/$projectId/capture?itemId=0&rewalk=$itemId")
                 },
                 onDeleted = { nav.popBackStack() },
             )
@@ -269,6 +261,3 @@ private fun FieldPunchNav(container: AppContainer) {
         }
     }
 }
-
-private fun parseIds(raw: String?): List<Long> =
-    raw.orEmpty().split(",").mapNotNull { it.trim().toLongOrNull() }

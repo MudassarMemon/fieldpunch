@@ -9,6 +9,8 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -65,8 +67,10 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.fieldpunch.app.data.markup.FittedImageRect
 import com.fieldpunch.app.data.markup.MarkupAnnotation
 import com.fieldpunch.app.data.markup.MarkupColors
+import com.fieldpunch.app.data.markup.MarkupFit
 import com.fieldpunch.app.data.markup.MarkupPoint
 import com.fieldpunch.app.data.markup.MarkupTool
 import com.fieldpunch.app.data.markup.PhotoMarkup
@@ -75,7 +79,7 @@ import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun PhotoMarkupScreen(
     viewModel: PhotoMarkupViewModel,
@@ -90,11 +94,17 @@ fun PhotoMarkupScreen(
     var moving by remember { mutableStateOf(false) }
     val freehand = remember { mutableStateListOf<MarkupPoint>() }
 
-    fun norm(offset: Offset): Pair<Float, Float> {
-        val w = canvasSize.width.coerceAtLeast(1).toFloat()
-        val h = canvasSize.height.coerceAtLeast(1).toFloat()
-        return (offset.x / w).coerceIn(0f, 1f) to (offset.y / h).coerceIn(0f, 1f)
+    fun imageRect(): FittedImageRect {
+        val image = ui.image
+        return MarkupFit.fitCenter(
+            canvasWidth = canvasSize.width.coerceAtLeast(1).toFloat(),
+            canvasHeight = canvasSize.height.coerceAtLeast(1).toFloat(),
+            imageWidth = image?.width?.toFloat() ?: canvasSize.width.coerceAtLeast(1).toFloat(),
+            imageHeight = image?.height?.toFloat() ?: canvasSize.height.coerceAtLeast(1).toFloat(),
+        )
     }
+
+    fun norm(offset: Offset): Pair<Float, Float>? = MarkupFit.toNormalized(offset.x, offset.y, imageRect())
 
     JobsiteScaffold(
         topBar = {
@@ -114,10 +124,10 @@ fun PhotoMarkupScreen(
                 .padding(padding)
                 .padding(12.dp),
         ) {
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically,
+                verticalArrangement = Arrangement.Center,
             ) {
                 ToolIcon(Icons.Default.Create, "Pen", ui.tool == MarkupTool.FREEHAND) { viewModel.setTool(MarkupTool.FREEHAND) }
                 ToolIcon(Icons.Default.Circle, "Circle", ui.tool == MarkupTool.OVAL) { viewModel.setTool(MarkupTool.OVAL) }
@@ -125,10 +135,10 @@ fun PhotoMarkupScreen(
                 ToolIcon(Icons.Default.TextFields, "Text", ui.tool == MarkupTool.TEXT) { viewModel.setTool(MarkupTool.TEXT) }
                 ToolIcon(Icons.Default.OpenWith, "Move", ui.tool == MarkupTool.SELECT) { viewModel.setTool(MarkupTool.SELECT) }
                 IconButton(onClick = { viewModel.undo() }) {
-                    Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = "Undo")
+                    Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = "Undo", tint = JobsiteColors.OnCanvas)
                 }
                 IconButton(onClick = { viewModel.clear() }) {
-                    Icon(Icons.Default.Clear, contentDescription = "Clear")
+                    Icon(Icons.Default.Clear, contentDescription = "Clear", tint = JobsiteColors.OnCanvas)
                 }
             }
             Spacer(Modifier.height(8.dp))
@@ -137,9 +147,9 @@ fun PhotoMarkupScreen(
                     val selected = ui.color == color
                     Box(
                         modifier = Modifier
-                            .size(if (selected) 36.dp else 30.dp)
+                            .size(40.dp)
                             .border(if (selected) 3.dp else 1.dp, if (selected) JobsiteColors.SafetyOrange else JobsiteColors.Hairline, CircleShape)
-                            .padding(3.dp)
+                            .padding(4.dp)
                             .background(Color(color), CircleShape)
                             .clickable { viewModel.setColor(color) },
                     )
@@ -192,35 +202,39 @@ fun PhotoMarkupScreen(
                     .fillMaxWidth()
                     .background(Color.Black)
                     .onSizeChanged { canvasSize = it }
-                    .pointerInput(ui.tool, ui.selectedId, ui.annotations) {
+                    .pointerInput(ui.tool, ui.selectedId, ui.annotations, ui.image) {
                         detectTapGestures { offset ->
-                            val (x, y) = norm(offset)
-                            viewModel.tapAt(x, y)
+                            val mapped = norm(offset) ?: return@detectTapGestures
+                            viewModel.tapAt(mapped.first, mapped.second)
                         }
                     }
-                    .pointerInput(ui.tool, ui.color, ui.selectedId) {
+                    .pointerInput(ui.tool, ui.color, ui.selectedId, ui.image) {
                         detectDragGestures(
                             onDragStart = { offset ->
+                                val mapped = norm(offset)
                                 dragStart = offset
                                 dragCurrent = offset
                                 freehand.clear()
-                                val (x, y) = norm(offset)
-                                freehand += MarkupPoint(x, y)
-                                val selected = ui.annotations.firstOrNull { it.id == ui.selectedId }
-                                moving = selected != null && (
-                                    ui.tool == MarkupTool.SELECT ||
-                                        com.fieldpunch.app.data.markup.MarkupEditor.hits(selected, x, y)
-                                    )
+                                if (mapped != null) {
+                                    freehand += MarkupPoint(mapped.first, mapped.second)
+                                    val selected = ui.annotations.firstOrNull { it.id == ui.selectedId }
+                                    moving = selected != null && (
+                                        ui.tool == MarkupTool.SELECT ||
+                                            com.fieldpunch.app.data.markup.MarkupEditor.hits(selected, mapped.first, mapped.second)
+                                        )
+                                } else {
+                                    moving = false
+                                }
                             },
                             onDrag = { change, dragAmount ->
                                 dragCurrent = change.position
                                 if (moving) {
-                                    val w = canvasSize.width.coerceAtLeast(1).toFloat()
-                                    val h = canvasSize.height.coerceAtLeast(1).toFloat()
-                                    viewModel.moveSelected(dragAmount.x / w, dragAmount.y / h)
+                                    val rect = imageRect()
+                                    viewModel.moveSelected(dragAmount.x / rect.width, dragAmount.y / rect.height)
                                 } else {
-                                    val (x, y) = norm(change.position)
-                                    freehand += MarkupPoint(x, y)
+                                    norm(change.position)?.let { mapped ->
+                                        freehand += MarkupPoint(mapped.first, mapped.second)
+                                    }
                                 }
                             },
                             onDragEnd = {
@@ -228,10 +242,19 @@ fun PhotoMarkupScreen(
                                     val start = dragStart
                                     val end = dragCurrent
                                     if (start != null && end != null) {
-                                        val (sx, sy) = norm(start)
-                                        val (ex, ey) = norm(end)
-                                        markupFromDrag(ui.tool, ui.color, sx, sy, ex, ey, freehand.toList())
-                                            ?.let(viewModel::addAnnotation)
+                                        val startNorm = norm(start)
+                                        val endNorm = norm(end)
+                                        if (startNorm != null && endNorm != null) {
+                                            markupFromDrag(
+                                                ui.tool,
+                                                ui.color,
+                                                startNorm.first,
+                                                startNorm.second,
+                                                endNorm.first,
+                                                endNorm.second,
+                                                freehand.toList(),
+                                            )?.let(viewModel::addAnnotation)
+                                        }
                                     }
                                 }
                                 dragStart = null
@@ -244,24 +267,43 @@ fun PhotoMarkupScreen(
             ) {
                 val image = ui.image
                 Canvas(Modifier.fillMaxSize()) {
+                    val rect = MarkupFit.fitCenter(
+                        canvasWidth = size.width,
+                        canvasHeight = size.height,
+                        imageWidth = image?.width?.toFloat() ?: size.width,
+                        imageHeight = image?.height?.toFloat() ?: size.height,
+                    )
                     if (image != null) {
-                        drawImage(image, dstSize = IntSize(size.width.toInt(), size.height.toInt()))
+                        drawImage(
+                            image = image,
+                            dstOffset = IntOffset(rect.left.roundToInt(), rect.top.roundToInt()),
+                            dstSize = IntSize(rect.width.roundToInt().coerceAtLeast(1), rect.height.roundToInt().coerceAtLeast(1)),
+                        )
                     }
                     ui.annotations.forEach { annotation ->
-                        drawComposeAnnotation(annotation, size.width, size.height, annotation.id == ui.selectedId)
+                        drawComposeAnnotation(annotation, rect, annotation.id == ui.selectedId)
                     }
                     val start = dragStart
                     val current = dragCurrent
                     if (!moving && start != null && current != null && ui.tool != MarkupTool.TEXT && ui.tool != MarkupTool.SELECT) {
-                        val (sx, sy) = (start.x / size.width) to (start.y / size.height)
-                        val (ex, ey) = (current.x / size.width) to (current.y / size.height)
-                        markupFromDrag(ui.tool, ui.color, sx, sy, ex, ey, freehand.toList())
-                            ?.let { drawComposeAnnotation(it, size.width, size.height, false) }
+                        val startNorm = MarkupFit.toNormalized(start.x, start.y, rect)
+                        val endNorm = MarkupFit.toNormalized(current.x, current.y, rect)
+                        if (startNorm != null && endNorm != null) {
+                            markupFromDrag(ui.tool, ui.color, startNorm.first, startNorm.second, endNorm.first, endNorm.second, freehand.toList())
+                                ?.let { drawComposeAnnotation(it, rect, false) }
+                        }
                     }
                 }
                 val selected = ui.annotations.firstOrNull { it.id == ui.selectedId }
                 if (selected != null && canvasSize.width > 0) {
-                    val rect = PhotoMarkup.selectionRect(selected, canvasSize.width.toFloat(), canvasSize.height.toFloat())
+                    val fitted = imageRect()
+                    val local = PhotoMarkup.selectionRect(selected, fitted.width, fitted.height)
+                    val rect = androidx.compose.ui.geometry.Rect(
+                        fitted.left + local.left,
+                        fitted.top + local.top,
+                        fitted.left + local.right,
+                        fitted.top + local.bottom,
+                    )
                     Row(
                         modifier = Modifier.offset {
                             IntOffset(
@@ -315,22 +357,31 @@ private fun ToolIcon(icon: ImageVector, label: String, selected: Boolean, onClic
 
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawComposeAnnotation(
     annotation: MarkupAnnotation,
-    width: Float,
-    height: Float,
+    imageRect: FittedImageRect,
     selected: Boolean,
 ) {
+    val width = imageRect.width
+    val height = imageRect.height
+    fun map(nx: Float, ny: Float): Offset {
+        val mapped = MarkupFit.toCanvas(nx, ny, imageRect)
+        return Offset(mapped.first, mapped.second)
+    }
     val color = Color(annotation.color)
     val stroke = Stroke(width = (width / 180f).coerceAtLeast(4f), cap = StrokeCap.Round)
     when (annotation) {
-        is MarkupAnnotation.Oval -> drawOval(
-            color = color,
-            topLeft = Offset(annotation.left * width, annotation.top * height),
-            size = Size((annotation.right - annotation.left) * width, (annotation.bottom - annotation.top) * height),
-            style = stroke,
-        )
+        is MarkupAnnotation.Oval -> {
+            val topLeft = map(annotation.left, annotation.top)
+            val bottomRight = map(annotation.right, annotation.bottom)
+            drawOval(
+                color = color,
+                topLeft = topLeft,
+                size = Size(bottomRight.x - topLeft.x, bottomRight.y - topLeft.y),
+                style = stroke,
+            )
+        }
         is MarkupAnnotation.Arrow -> {
-            val start = Offset(annotation.startX * width, annotation.startY * height)
-            val end = Offset(annotation.endX * width, annotation.endY * height)
+            val start = map(annotation.startX, annotation.startY)
+            val end = map(annotation.endX, annotation.endY)
             drawLine(color, start, end, strokeWidth = stroke.width, cap = StrokeCap.Round)
             val angle = atan2((end.y - start.y).toDouble(), (end.x - start.x).toDouble())
             val head = stroke.width * 4f
@@ -351,24 +402,30 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawComposeAnnotati
         is MarkupAnnotation.Freehand -> {
             if (annotation.points.size >= 2) {
                 val path = Path()
-                val first = annotation.points.first()
-                path.moveTo(first.x * width, first.y * height)
-                annotation.points.drop(1).forEach { path.lineTo(it.x * width, it.y * height) }
+                val first = map(annotation.points.first().x, annotation.points.first().y)
+                path.moveTo(first.x, first.y)
+                annotation.points.drop(1).forEach { point ->
+                    val mapped = map(point.x, point.y)
+                    path.lineTo(mapped.x, mapped.y)
+                }
                 drawPath(path, color, style = stroke)
             }
         }
         is MarkupAnnotation.TextCallout -> {
             drawIntoCanvas { canvas ->
+                canvas.nativeCanvas.save()
+                canvas.nativeCanvas.translate(imageRect.left, imageRect.top)
                 PhotoMarkup.draw(canvas.nativeCanvas, width, height, listOf(annotation), if (selected) annotation.id else null)
+                canvas.nativeCanvas.restore()
             }
         }
     }
     if (selected && annotation !is MarkupAnnotation.TextCallout) {
-        val rect = PhotoMarkup.selectionRect(annotation, width, height)
+        val local = PhotoMarkup.selectionRect(annotation, width, height)
         drawRect(
             color = Color(0xFFFFEB3B),
-            topLeft = Offset(rect.left, rect.top),
-            size = Size(rect.width(), rect.height()),
+            topLeft = Offset(imageRect.left + local.left, imageRect.top + local.top),
+            size = Size(local.width(), local.height()),
             style = Stroke(width = 3f),
         )
     }

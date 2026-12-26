@@ -1,6 +1,5 @@
 package com.fieldpunch.app.ui.screens
 
-import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -25,13 +24,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fieldpunch.app.data.model.PhotoTag
 import com.fieldpunch.app.ui.JobsiteScaffold
 import com.fieldpunch.app.ui.JobsiteTopAppBar
+import com.fieldpunch.app.ui.rememberSampledBitmap
 import com.fieldpunch.app.ui.theme.JobsiteColors
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -43,9 +42,7 @@ fun PhotoPreviewScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     var confirmDelete by remember { mutableStateOf(false) }
-    val bitmap = remember(state.file?.absolutePath, state.file?.lastModified()) {
-        state.file?.takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.absolutePath) }
-    }
+    val bitmap by rememberSampledBitmap(state.file, maxEdge = 1600)
 
     JobsiteScaffold(
         topBar = {
@@ -76,7 +73,7 @@ fun PhotoPreviewScreen(
             when {
                 state.missing -> Text("Photo not found", color = Color.White)
                 bitmap != null -> Image(
-                    bitmap = bitmap.asImageBitmap(),
+                    bitmap = bitmap!!,
                     contentDescription = state.photo?.caption,
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Fit,

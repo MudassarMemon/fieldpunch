@@ -29,6 +29,12 @@ class PunchListGroupingTest {
         assertThat(bySub.first { it.header == "ABC Plumbing" }.items.map { it.id }).containsExactly(2L)
         assertThat(bySub.first { it.header == "City Pipe" }.items.map { it.id }).containsExactly(2L)
 
+        val commaSafe = PunchListGrouping.group(
+            listOf(item(4, "RTU", "HVAC Mechanical", "ABC Plumbing Inc", "MEDIUM", "OPEN")),
+            PunchGroupBy.TRADE,
+        )
+        assertThat(commaSafe.map { it.header }).containsExactly("HVAC Mechanical")
+
         val byPriority = PunchListGrouping.group(items, PunchGroupBy.PRIORITY)
         assertThat(byPriority.map { it.header }).containsExactly("High", "Low", "Urgent").inOrder()
 

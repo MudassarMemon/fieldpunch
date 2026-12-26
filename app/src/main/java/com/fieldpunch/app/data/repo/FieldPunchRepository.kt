@@ -63,8 +63,6 @@ class FieldPunchRepository(
 
     fun observeProjectPhotos(projectId: Long): Flow<List<PhotoEntity>> = photos.observeByProject(projectId)
 
-    fun observeWalkPhotos(projectId: Long): Flow<List<PhotoEntity>> = photos.observeWalkPhotos(projectId)
-
     fun observeProjectTrades(projectId: Long): Flow<List<ProjectTradeEntity>> = projectTrades.observeByProject(projectId)
 
     fun observeProjectSubcontractors(projectId: Long): Flow<List<ProjectSubcontractorEntity>> =
@@ -92,8 +90,6 @@ class FieldPunchRepository(
     suspend fun getAllPhotosForItem(punchItemId: Long): List<PhotoEntity> = photos.getAllForItem(punchItemId)
 
     suspend fun getPhotosForProject(projectId: Long): List<PhotoEntity> = photos.getByProject(projectId)
-
-    suspend fun getWalkPhotos(projectId: Long): List<PhotoEntity> = photos.getWalkPhotos(projectId)
 
     suspend fun getProjectTrades(projectId: Long): List<String> = projectTrades.getByProject(projectId).map { it.name }
 
@@ -169,8 +165,8 @@ class FieldPunchRepository(
             ),
         )
         photoStorage.ensurePhotosDir(id)
-        trades.map { it.trim() }.filter { it.isNotBlank() }.distinct().forEach { addProjectTrade(id, it) }
-        subcontractors.map { it.trim() }.filter { it.isNotBlank() }.distinct().forEach { addProjectSubcontractor(id, it) }
+        trades.map { sanitizeName(it) }.filter { it.isNotBlank() }.distinct().forEach { addProjectTrade(id, it) }
+        subcontractors.map { sanitizeName(it) }.filter { it.isNotBlank() }.distinct().forEach { addProjectSubcontractor(id, it) }
         return id
     }
 
@@ -212,7 +208,7 @@ class FieldPunchRepository(
     }
 
     suspend fun addProjectTrade(projectId: Long, name: String): String {
-        val trimmed = name.trim()
+        val trimmed = sanitizeName(name)
         require(trimmed.isNotBlank()) { "Trade name is required" }
         projectTrades.insert(ProjectTradeEntity(projectId = projectId, name = trimmed))
         touchProject(projectId)
@@ -220,7 +216,7 @@ class FieldPunchRepository(
     }
 
     suspend fun addProjectSubcontractor(projectId: Long, name: String): String {
-        val trimmed = name.trim()
+        val trimmed = sanitizeName(name)
         require(trimmed.isNotBlank()) { "Subcontractor name is required" }
         projectSubs.insert(ProjectSubcontractorEntity(projectId = projectId, name = trimmed))
         touchProject(projectId)
@@ -316,6 +312,8 @@ class FieldPunchRepository(
         now: Long = System.currentTimeMillis(),
         trades: List<String>? = null,
         subcontractors: List<String>? = null,
+        recordAudit: Boolean = true,
+        auditFrom: PunchEditSnapshot? = null,
     ) {
         require(item.title.isNotBlank()) { "Title is required" }
         val existing = items.getById(item.id)
@@ -342,8 +340,8 @@ class FieldPunchRepository(
         )
         replaceItemTrades(item.id, resolvedTrades)
         replaceItemSubcontractors(item.id, resolvedSubs, previousSubs)
-        if (existing != null) {
-            val before = PunchEditSnapshot(
+        if (recordAudit && existing != null) {
+            val before = auditFrom ?: PunchEditSnapshot(
                 title = existing.title,
                 location = existing.location,
                 trades = previousTrades.ifEmpty { existing.trade.split(",").map { it.trim() } },
@@ -482,101 +480,6 @@ class FieldPunchRepository(
         return insertProcessedPhoto(
             projectId, punchItemId, originalName, tag, caption, now, metadata, markup, updateId, false,
         )
-    }
-
-    suspend fun addWalkPhotoFromFile(
-        projectId: Long,
-        source: File,
-        metadata: PhotoMetadata,
-        now: Long = System.currentTimeMillis(),
-        markup: List<MarkupAnnotation> = emptyList(),
-        caption: String = "",
-    ): Long {
-        val originalName = photoStorage.importFromFile(projectId, source)
-        return insertProcessedPhoto(
-            projectId = projectId,
-            punchItemId = null,
-            originalFileName = originalName,
-            tag = PhotoTag.ISSUE,
-            caption = caption,
-            now = now,
-            metadata = metadata,
-            markup = markup,
-            updateId = null,
-            isWalkPhoto = true,
-        )
-    }
-
-    suspend fun addWalkPhotoFromUri(
-        projectId: Long,
-        uri: android.net.Uri,
-        metadata: PhotoMetadata,
-        now: Long = System.currentTimeMillis(),
-    ): Long {
-        val originalName = photoStorage.importFromUri(projectId, uri)
-        return insertProcessedPhoto(
-            projectId, null, originalName, PhotoTag.ISSUE, "", now, metadata, emptyList(), null, true,
-        )
-    }
-
-    suspend fun addGeneratedWalkPhoto(
-        projectId: Long,
-        metadata: PhotoMetadata,
-        caption: String,
-        now: Long = System.currentTimeMillis(),
-        writer: (File) -> Unit,
-    ): Long {
-        val originalName = photoStorage.writeGeneratedJpeg(projectId, writer)
-        return insertProcessedPhoto(
-            projectId, null, originalName, PhotoTag.ISSUE, caption, now, metadata, emptyList(), null, true,
-        )
-    }
-
-    suspend fun saveWalkSession(projectId: Long, sessionPhotos: List<SessionPhoto>, now: Long = System.currentTimeMillis()) {
-        sessionPhotos.forEach { photo ->
-            addWalkPhotoFromFile(projectId, photo.displayFile, photo.metadata, now, photo.markup, photo.caption)
-        }
-    }
-
-    suspend fun convertWalkPhotosToItem(
-        projectId: Long,
-        photoIds: List<Long>,
-        asDraft: Boolean,
-        now: Long = System.currentTimeMillis(),
-    ): Long {
-        require(photoIds.isNotEmpty()) { "Select at least one walk photo" }
-        val title = if (asDraft) defaultDraftTitle(now) else "Punch item from walk photos"
-        val id = createItem(
-            projectId = projectId,
-            title = title,
-            location = "",
-            trade = "General",
-            priority = PunchPriority.MEDIUM,
-            status = if (asDraft) PunchStatus.DRAFT else PunchStatus.OPEN,
-            assignee = "",
-            dueDateEpochDay = null,
-            notes = "",
-            now = now,
-        )
-        attachWalkPhotosToItem(photoIds, id, now)
-        return id
-    }
-
-    suspend fun attachWalkPhotosToItem(photoIds: List<Long>, punchItemId: Long, now: Long = System.currentTimeMillis()) {
-        val item = items.getById(punchItemId) ?: error("Punch item not found")
-        photoIds.forEach { photoId ->
-            val photo = photos.getById(photoId) ?: return@forEach
-            val order = photos.maxSortOrder(punchItemId) + 1
-            photos.update(
-                photo.copy(
-                    punchItemId = punchItemId,
-                    isWalkPhoto = false,
-                    sortOrder = order,
-                    updateId = null,
-                ),
-            )
-        }
-        touchProject(item.projectId, now)
     }
 
     suspend fun attachSessionPhoto(
@@ -821,8 +724,11 @@ class FieldPunchRepository(
         fun defaultDraftTitle(now: Long = System.currentTimeMillis()): String =
             "Draft · ${draftStamp.format(Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()))}"
 
+        fun sanitizeName(value: String): String =
+            value.replace(',', ' ').replace(Regex("\\s+"), " ").trim()
+
         fun normalizeNames(values: List<String>, fallback: String? = null): List<String> {
-            val cleaned = values.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+            val cleaned = values.map { sanitizeName(it) }.filter { it.isNotBlank() }.distinct()
             return if (cleaned.isEmpty() && fallback != null) listOf(fallback) else cleaned
         }
 

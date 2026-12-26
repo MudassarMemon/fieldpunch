@@ -14,7 +14,6 @@ import android.location.LocationManager
 import android.os.Bundle
 import android.os.Looper
 import androidx.core.content.ContextCompat
-import com.fieldpunch.app.data.model.CompassHeading
 import com.fieldpunch.app.data.model.PhotoMetadata
 
 class FieldMetadataCapture(private val context: Context) : SensorEventListener, LocationListener {
@@ -107,12 +106,8 @@ class FieldMetadataCapture(private val context: Context) : SensorEventListener, 
         }
     }
 
-    private fun azimuthFromMatrix(rotationMatrix: FloatArray): Float {
-        val orientation = FloatArray(3)
-        SensorManager.getOrientation(rotationMatrix, orientation)
-        val degrees = Math.toDegrees(orientation[0].toDouble()).toFloat()
-        return CompassHeading.normalize(degrees)
-    }
+    private fun azimuthFromMatrix(rotationMatrix: FloatArray): Float =
+        CameraCompass.headingDegrees(rotationMatrix)
 
     @SuppressLint("MissingPermission")
     private fun startLocation() {

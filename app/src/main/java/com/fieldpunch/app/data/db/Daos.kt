@@ -142,12 +142,6 @@ interface PhotoDao {
     @Query("SELECT * FROM photos WHERE updateId = :updateId ORDER BY sortOrder ASC, id ASC")
     suspend fun getByUpdate(updateId: Long): List<PhotoEntity>
 
-    @Query("SELECT * FROM photos WHERE projectId = :projectId AND isWalkPhoto = 1 AND punchItemId IS NULL ORDER BY createdAt ASC, id ASC")
-    fun observeWalkPhotos(projectId: Long): Flow<List<PhotoEntity>>
-
-    @Query("SELECT * FROM photos WHERE projectId = :projectId AND isWalkPhoto = 1 AND punchItemId IS NULL ORDER BY createdAt ASC, id ASC")
-    suspend fun getWalkPhotos(projectId: Long): List<PhotoEntity>
-
     @Query("SELECT * FROM photos WHERE projectId = :projectId ORDER BY punchItemId ASC, sortOrder ASC")
     suspend fun getByProject(projectId: Long): List<PhotoEntity>
 

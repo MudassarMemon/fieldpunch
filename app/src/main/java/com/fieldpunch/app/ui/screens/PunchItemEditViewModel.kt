@@ -9,9 +9,11 @@ import com.fieldpunch.app.data.db.PunchItemSubcontractorEntity
 import com.fieldpunch.app.data.db.PunchUpdateWithPhotos
 import com.fieldpunch.app.data.files.PhotoStorage
 import com.fieldpunch.app.data.model.PhotoTag
+import com.fieldpunch.app.data.model.PunchEditSnapshot
 import com.fieldpunch.app.data.model.PunchPriority
 import com.fieldpunch.app.data.model.PunchStatus
 import com.fieldpunch.app.data.repo.FieldPunchRepository
+import com.fieldpunch.app.ui.PunchItemEditorActions
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -40,10 +42,7 @@ data class PunchItemFormState(
     val photos: List<PhotoEntity> = emptyList(),
     val sessionPhotos: List<SessionPhoto> = emptyList(),
     val updates: List<PunchUpdateWithPhotos> = emptyList(),
-    val pendingTag: PhotoTag = PhotoTag.ISSUE,
-    val pendingCaption: String = "",
     val updateNote: String = "",
-    val sessionPhotoCount: Int = 0,
     val loaded: Boolean = false,
     val error: String? = null,
     val savedMessage: String? = null,
@@ -55,14 +54,12 @@ class PunchItemEditViewModel(
     private val session: CaptureSessionStore,
     private val projectId: Long,
     itemId: Long,
-    private val walkPhotoIdsToClear: List<Long> = emptyList(),
 ) : ViewModel() {
     private val _state = MutableStateFlow(
         PunchItemFormState(
             itemId = itemId,
             projectId = projectId,
             loaded = itemId == 0L,
-            sessionPhotoCount = if (itemId == 0L) session.photos.size else 0,
             sessionPhotos = if (itemId == 0L) session.photos.toList() else emptyList(),
             status = PunchStatus.OPEN,
         ),
@@ -73,6 +70,7 @@ class PunchItemEditViewModel(
     private var updatesJob: Job? = null
     private var subsJob: Job? = null
     private var sessionAttached = false
+    private var auditBaseline: PunchEditSnapshot? = null
 
     init {
         viewModelScope.launch {
@@ -84,13 +82,15 @@ class PunchItemEditViewModel(
                 if (item == null) {
                     _state.update { it.copy(loaded = true, error = "Punch item not found") }
                 } else {
+                    val selectedTrades = repository.getItemTrades(item.id).ifEmpty { listOf(item.trade) }
+                    val selectedSubs = repository.getItemSubcontractors(item.id).map { it.subcontractorName }
                     _state.value = _state.value.copy(
                         itemId = item.id,
                         projectId = item.projectId,
                         title = item.title,
                         location = item.location,
-                        selectedTrades = repository.getItemTrades(item.id).ifEmpty { listOf(item.trade) },
-                        selectedSubs = repository.getItemSubcontractors(item.id).map { it.subcontractorName },
+                        selectedTrades = selectedTrades,
+                        selectedSubs = selectedSubs,
                         assignedSubs = repository.getItemSubcontractors(item.id),
                         priority = PunchPriority.fromStorage(item.priority),
                         status = PunchStatus.fromStorage(item.status),
@@ -102,6 +102,7 @@ class PunchItemEditViewModel(
                         updates = repository.getUpdatesWithPhotos(item.id),
                         loaded = true,
                     )
+                    auditBaseline = snapshotOf(_state.value)
                     observePhotos(item.id)
                     observeUpdates(item.id)
                     observeSubs(item.id)
@@ -122,12 +123,7 @@ class PunchItemEditViewModel(
 
     fun refreshSessionPhotos() {
         if (_state.value.itemId != 0L) return
-        _state.update {
-            it.copy(
-                sessionPhotos = session.photos.toList(),
-                sessionPhotoCount = session.photos.size,
-            )
-        }
+        _state.update { it.copy(sessionPhotos = session.photos.toList()) }
     }
 
     fun hasUnsavedCreation(): Boolean {
@@ -206,32 +202,20 @@ class PunchItemEditViewModel(
         }
     }
 
-    suspend fun ensureItemSaved(): Long {
-        val current = _state.value
-        if (current.title.isBlank()) {
-            _state.update { it.copy(error = "Title is required before saving or attaching photos") }
-            error("Title is required")
-        }
-        return persist(current)
-    }
-
     fun save(onSaved: (Long) -> Unit) {
         viewModelScope.launch {
             try {
+                autosaveJob?.cancel()
                 val current = _state.value
-                val toSave = if (current.itemId == 0L && current.status == PunchStatus.DRAFT) {
-                    current.copy(status = PunchStatus.OPEN)
-                } else {
-                    current
-                }
+                val toSave = current.copy(status = PunchItemEditorActions.statusForSave(current.itemId, current.status))
                 if (toSave.title.isBlank()) {
                     _state.update { it.copy(error = "Title is required") }
                     return@launch
                 }
-                val id = persist(toSave)
+                val id = persist(toSave, recordAudit = true)
                 session.photos.clear()
                 session.dirtyDetails = false
-                _state.update { it.copy(savedMessage = "Saved", error = null, sessionPhotos = emptyList(), sessionPhotoCount = 0) }
+                _state.update { it.copy(savedMessage = "Saved", error = null, sessionPhotos = emptyList()) }
                 onSaved(id)
             } catch (t: Throwable) {
                 _state.update { it.copy(error = t.message ?: "Unable to save item") }
@@ -242,11 +226,12 @@ class PunchItemEditViewModel(
     fun saveDraft(onSaved: (Long) -> Unit) {
         viewModelScope.launch {
             try {
+                autosaveJob?.cancel()
                 val current = _state.value
                 val title = current.title.ifBlank { FieldPunchRepository.defaultDraftTitle() }
                 val draft = current.copy(title = title, status = PunchStatus.DRAFT)
                 _state.update { it.copy(title = title, status = PunchStatus.DRAFT) }
-                val id = persist(draft)
+                val id = persist(draft, recordAudit = true)
                 session.photos.clear()
                 session.dirtyDetails = false
                 onSaved(id)
@@ -258,10 +243,11 @@ class PunchItemEditViewModel(
 
     fun flushAutosave() {
         viewModelScope.launch {
+            autosaveJob?.cancel()
             val current = _state.value
             if (current.itemId != 0L && current.title.isNotBlank()) {
                 try {
-                    persist(current)
+                    persist(current, recordAudit = true)
                 } catch (_: Throwable) {
                 }
             }
@@ -327,14 +313,14 @@ class PunchItemEditViewModel(
             val current = _state.value
             if (current.itemId != 0L && current.title.isNotBlank()) {
                 try {
-                    persist(current)
+                    persist(current, recordAudit = false)
                 } catch (_: Throwable) {
                 }
             }
         }
     }
 
-    private suspend fun persist(current: PunchItemFormState): Long {
+    private suspend fun persist(current: PunchItemFormState, recordAudit: Boolean): Long {
         val id = if (current.itemId == 0L) {
             repository.createItem(
                 projectId = projectId,
@@ -364,6 +350,8 @@ class PunchItemEditViewModel(
                 ),
                 trades = current.selectedTrades,
                 subcontractors = current.selectedSubs,
+                recordAudit = recordAudit,
+                auditFrom = if (recordAudit) auditBaseline else null,
             )
             current.itemId
         }
@@ -379,6 +367,11 @@ class PunchItemEditViewModel(
                 error = null,
             )
         }
+        if (recordAudit) {
+            auditBaseline = snapshotOf(_state.value.copy(itemId = id))
+        } else if (auditBaseline == null && current.itemId != 0L) {
+            auditBaseline = snapshotOf(current)
+        }
         if (photoJob == null) observePhotos(id)
         if (updatesJob == null) observeUpdates(id)
         if (subsJob == null) observeSubs(id)
@@ -392,10 +385,9 @@ class PunchItemEditViewModel(
         session.photos.forEach { photo ->
             repository.attachSessionPhoto(projectId, itemId, photo, photo.tag)
         }
-        walkPhotoIdsToClear.forEach { repository.deletePhoto(it) }
         session.photos.clear()
         sessionAttached = true
-        _state.update { it.copy(sessionPhotoCount = 0, sessionPhotos = emptyList()) }
+        _state.update { it.copy(sessionPhotos = emptyList()) }
         refreshPhotos(itemId)
     }
 
@@ -440,5 +432,17 @@ class PunchItemEditViewModel(
                 updatedAt = item.updatedAt,
             )
         }
+        auditBaseline = snapshotOf(_state.value)
     }
+
+    private fun snapshotOf(state: PunchItemFormState): PunchEditSnapshot = PunchEditSnapshot(
+        title = state.title,
+        location = state.location,
+        trades = state.selectedTrades,
+        subcontractors = state.selectedSubs,
+        priority = state.priority.name,
+        status = state.status.name,
+        dueDateEpochDay = state.dueDateEpochDay,
+        notes = state.notes,
+    )
 }

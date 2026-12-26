@@ -91,22 +91,6 @@ class SampleProjectSeeder(
                 }
             }
         }
-        repository.addGeneratedWalkPhoto(
-            projectId = projectId,
-            metadata = PhotoMetadata(now - 3_600_000L, 45.51231, -122.67840, 42f),
-            caption = "Walk photo · corridor stain",
-            now = now - 3_600_000L,
-        ) { dest ->
-            SamplePhotoFactory.writeJobsitePhoto(dest, "Level 2 Corridor", "Uncategorized walk photo", Color.parseColor("#B45309"))
-        }
-        repository.addGeneratedWalkPhoto(
-            projectId = projectId,
-            metadata = PhotoMetadata(now - 1_800_000L, 45.51255, -122.67790, 188f),
-            caption = "Walk photo · exam door",
-            now = now - 1_800_000L,
-        ) { dest ->
-            SamplePhotoFactory.writeJobsitePhoto(dest, "Exam Room 214", "Uncategorized walk photo", Color.parseColor("#1D4ED8"))
-        }
         return projectId
     }
 

@@ -6,8 +6,8 @@ import androidx.lifecycle.viewModelScope
 import com.fieldpunch.app.data.capture.CaptureSessionStore
 import com.fieldpunch.app.data.capture.FieldMetadataCapture
 import com.fieldpunch.app.data.capture.SessionPhoto
+import com.fieldpunch.app.data.files.PhotoExif
 import com.fieldpunch.app.data.files.PhotoStorage
-import com.fieldpunch.app.data.model.PhotoMetadata
 import com.fieldpunch.app.data.model.PhotoStamp
 import com.fieldpunch.app.data.repo.FieldPunchRepository
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -32,10 +32,8 @@ class PhotoCaptureViewModel(
     private val session: CaptureSessionStore,
     private val metadataCapture: FieldMetadataCapture,
     private val projectId: Long,
-    walkMode: Boolean,
     attachToItemId: Long?,
     rewalkUpdateForItemId: Long?,
-    seedWalkPhotoIds: List<Long>,
 ) : ViewModel() {
     private val _ui = MutableStateFlow(
         PhotoCaptureUi(
@@ -49,14 +47,10 @@ class PhotoCaptureViewModel(
 
     init {
         if (session.projectId != projectId) {
-            session.reset(projectId, walkMode, attachToItemId, rewalkUpdateForItemId)
+            session.reset(projectId, attachToItemId, rewalkUpdateForItemId)
         } else {
-            session.walkMode = walkMode
             session.attachToItemId = attachToItemId
             session.rewalkUpdateForItemId = rewalkUpdateForItemId
-        }
-        if (seedWalkPhotoIds.isNotEmpty() && session.photos.isEmpty()) {
-            viewModelScope.launch { seedFromWalkPhotos(seedWalkPhotoIds) }
         }
         metadataCapture.start()
         refreshHud()
@@ -94,27 +88,26 @@ class PhotoCaptureViewModel(
         viewModelScope.launch {
             try {
                 uris.forEach { uri ->
-                    val metadata = metadataCapture.snapshot()
-                    val processed = photoStorage.importSessionFromUri(uri)
-                    PhotoStamp.burnOnto(processed, metadata)
-                    session.add(
-                        SessionPhoto(
-                            originalFile = processed,
-                            displayFile = processed,
-                            metadata = metadata,
-                        ),
-                    )
+                    val temp = photoStorage.copyUriToCache(uri)
+                    try {
+                        val metadata = PhotoExif.metadataFromFile(temp, fallback = metadataCapture.snapshot())
+                        val processed = photoStorage.importSessionFromFile(temp, metadata)
+                        session.add(
+                            SessionPhoto(
+                                originalFile = processed,
+                                displayFile = processed,
+                                metadata = metadata,
+                            ),
+                        )
+                    } finally {
+                        temp.delete()
+                    }
                 }
                 publish()
             } catch (t: Throwable) {
                 _ui.update { it.copy(error = t.message ?: "Unable to import gallery photos") }
             }
         }
-    }
-
-    fun removePhoto(id: String) {
-        session.photos.removeAll { it.id == id }
-        publish()
     }
 
     fun refreshPhotos() {
@@ -132,8 +125,27 @@ class PhotoCaptureViewModel(
         viewModelScope.launch {
             _ui.update { it.copy(saving = true, error = null) }
             try {
-                if (session.photos.isNotEmpty()) {
-                    repository.createDraftFromPhotos(projectId, session.photos.toList())
+                val attachId = session.attachToItemId
+                val rewalkId = session.rewalkUpdateForItemId
+                when {
+                    attachId != null -> {
+                        session.photos.forEach { photo ->
+                            repository.attachSessionPhoto(projectId, attachId, photo)
+                        }
+                    }
+                    rewalkId != null -> {
+                        if (session.photos.isNotEmpty()) {
+                            repository.addManualUpdate(
+                                punchItemId = rewalkId,
+                                body = "Re-walk photos attached",
+                                sessionPhotos = session.photos.toList(),
+                                rewalk = true,
+                            )
+                        }
+                    }
+                    session.photos.isNotEmpty() -> {
+                        repository.createDraftFromPhotos(projectId, session.photos.toList())
+                    }
                 }
                 session.photos.clear()
                 session.dirtyDetails = false
@@ -163,12 +175,14 @@ class PhotoCaptureViewModel(
             rewalkId != null -> viewModelScope.launch {
                 _ui.update { it.copy(saving = true, error = null) }
                 try {
-                    repository.addManualUpdate(
-                        punchItemId = rewalkId,
-                        body = "Re-walk photos attached",
-                        sessionPhotos = session.photos.toList(),
-                        rewalk = true,
-                    )
+                    if (session.photos.isNotEmpty()) {
+                        repository.addManualUpdate(
+                            punchItemId = rewalkId,
+                            body = "Re-walk photos attached",
+                            sessionPhotos = session.photos.toList(),
+                            rewalk = true,
+                        )
+                    }
                     session.photos.clear()
                     onAttached(rewalkId)
                 } catch (t: Throwable) {
@@ -182,30 +196,6 @@ class PhotoCaptureViewModel(
     override fun onCleared() {
         metadataCapture.stop()
         super.onCleared()
-    }
-
-    private suspend fun seedFromWalkPhotos(ids: List<Long>) {
-        session.photos.clear()
-        ids.forEach { id ->
-            val photo = repository.getPhoto(id) ?: return@forEach
-            val source = repository.originalPhotoFile(photo)
-            val copy = photoStorage.importSessionFromFile(source)
-            session.add(
-                SessionPhoto(
-                    originalFile = copy,
-                    displayFile = copy,
-                    metadata = PhotoMetadata(
-                        capturedAtMillis = photo.capturedAtMillis,
-                        latitude = photo.latitude,
-                        longitude = photo.longitude,
-                        compassHeadingDegrees = photo.compassHeadingDegrees,
-                    ),
-                    markup = com.fieldpunch.app.data.markup.PhotoMarkup.decode(photo.markupJson),
-                    caption = photo.caption,
-                ),
-            )
-        }
-        publish()
     }
 
     private fun publish() {

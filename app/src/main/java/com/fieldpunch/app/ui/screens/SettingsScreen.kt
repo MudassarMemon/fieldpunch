@@ -1,6 +1,5 @@
 package com.fieldpunch.app.ui.screens
 
-import android.graphics.BitmapFactory
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -26,7 +25,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fieldpunch.app.ui.JobsiteOutlinedButton
@@ -34,6 +32,7 @@ import com.fieldpunch.app.ui.JobsiteOutlinedTextField
 import com.fieldpunch.app.ui.JobsitePrimaryButton
 import com.fieldpunch.app.ui.JobsiteScaffold
 import com.fieldpunch.app.ui.JobsiteTopAppBar
+import com.fieldpunch.app.ui.rememberSampledBitmap
 import com.fieldpunch.app.ui.theme.JobsiteColors
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -49,9 +48,7 @@ fun SettingsScreen(
         if (uri != null) viewModel.importLogo(uri)
     }
     val logoFile = viewModel.logoFile()
-    val logoBitmap = remember(settings.hasLogo, logoFile?.absolutePath, logoFile?.lastModified()) {
-        logoFile?.let { BitmapFactory.decodeFile(it.absolutePath) }
-    }
+    val logoBitmap by rememberSampledBitmap(logoFile, maxEdge = 256)
 
     JobsiteScaffold(
         topBar = {
@@ -100,7 +97,7 @@ fun SettingsScreen(
             Spacer(Modifier.height(8.dp))
             if (logoBitmap != null) {
                 Image(
-                    bitmap = logoBitmap.asImageBitmap(),
+                    bitmap = logoBitmap!!,
                     contentDescription = "Company logo",
                     modifier = Modifier.size(96.dp),
                 )

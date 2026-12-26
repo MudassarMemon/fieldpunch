@@ -2,7 +2,6 @@ package com.fieldpunch.app.ui.screens
 
 import android.Manifest
 import android.content.pm.PackageManager
-import android.graphics.BitmapFactory
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -56,7 +55,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -65,9 +63,9 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fieldpunch.app.data.capture.SessionPhoto
+import com.fieldpunch.app.ui.rememberSampledBitmap
 import kotlinx.coroutines.delay
 import kotlin.time.Duration.Companion.milliseconds
-import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -255,11 +253,16 @@ fun PhotoCaptureScreen(
                                 )
                             },
                     )
+                    val attaching = ui.attachToItemId != null || ui.rewalkItemId != null
                     IconButton(
                         onClick = { viewModel.finishCapture(onContinue, onAttached) },
-                        enabled = !ui.saving,
+                        enabled = !ui.saving && (!attaching || ui.photos.isNotEmpty()),
                     ) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Next", tint = Color.White)
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowForward,
+                            contentDescription = "Next",
+                            tint = if (!ui.saving && (!attaching || ui.photos.isNotEmpty())) Color.White else Color.Gray,
+                        )
                     }
                 }
             }
@@ -267,15 +270,35 @@ fun PhotoCaptureScreen(
     }
 
     if (confirmExit) {
+        val attaching = ui.attachToItemId != null
+        val rewalking = ui.rewalkItemId != null
         UnsavedCreationDialog(
+            title = when {
+                attaching -> "Unsaved photos"
+                rewalking -> "Unsaved re-walk photos"
+                else -> "Unsaved punch item"
+            },
+            message = when {
+                attaching -> "Save these photos to the punch item, discard them, or keep capturing."
+                rewalking -> "Save these re-walk photos to the punch item, discard them, or keep capturing."
+                else -> "Save this as a draft, discard it, or keep editing."
+            },
+            confirmLabel = when {
+                attaching || rewalking -> "Save photos"
+                else -> "Save as Draft"
+            },
             onSaveDraft = {
                 confirmExit = false
-                viewModel.saveDraft(onExitToProject)
+                viewModel.saveDraft {
+                    val itemId = ui.attachToItemId ?: ui.rewalkItemId
+                    if (itemId != null) onAttached(itemId) else onExitToProject()
+                }
             },
             onDiscard = {
                 confirmExit = false
                 viewModel.discardSession()
-                onExitToProject()
+                val itemId = ui.attachToItemId ?: ui.rewalkItemId
+                if (itemId != null) onAttached(itemId) else onExitToProject()
             },
             onCancel = { confirmExit = false },
         )
@@ -287,13 +310,16 @@ fun UnsavedCreationDialog(
     onSaveDraft: () -> Unit,
     onDiscard: () -> Unit,
     onCancel: () -> Unit,
+    title: String = "Unsaved punch item",
+    message: String = "Save this as a draft, discard it, or keep editing.",
+    confirmLabel: String = "Save as Draft",
 ) {
     AlertDialog(
         onDismissRequest = onCancel,
         containerColor = JobsiteColors.Card,
-        title = { Text("Unsaved punch item") },
-        text = { Text("Save this as a draft, discard it, or keep editing.") },
-        confirmButton = { TextButton(onClick = onSaveDraft) { Text("Save as Draft") } },
+        title = { Text(title) },
+        text = { Text(message) },
+        confirmButton = { TextButton(onClick = onSaveDraft) { Text(confirmLabel) } },
         dismissButton = {
             Row {
                 TextButton(onClick = onDiscard) { Text("Discard") }
@@ -305,12 +331,10 @@ fun UnsavedCreationDialog(
 
 @Composable
 private fun SessionFilmThumb(photo: SessionPhoto, onClick: () -> Unit) {
-    val bitmap = remember(photo.displayFile.absolutePath, photo.displayFile.lastModified()) {
-        if (photo.displayFile.exists()) BitmapFactory.decodeFile(photo.displayFile.absolutePath) else null
-    }
+    val bitmap by rememberSampledBitmap(photo.displayFile, maxEdge = 256)
     if (bitmap != null) {
         Image(
-            bitmap = bitmap.asImageBitmap(),
+            bitmap = bitmap!!,
             contentDescription = "Captured photo",
             modifier = Modifier
                 .size(72.dp)

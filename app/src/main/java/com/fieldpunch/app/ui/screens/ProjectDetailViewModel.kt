@@ -135,10 +135,6 @@ class ProjectDetailViewModel(
         viewModelScope.launch { repository.cycleItemStatus(itemId) }
     }
 
-    fun deleteItem(itemId: Long) {
-        viewModelScope.launch { repository.deleteItem(itemId) }
-    }
-
     fun export(kind: ExportKind, options: PdfExportOptions) {
         viewModelScope.launch {
             exporting.value = true

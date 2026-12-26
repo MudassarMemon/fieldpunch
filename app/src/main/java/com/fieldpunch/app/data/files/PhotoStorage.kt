@@ -51,13 +51,18 @@ class PhotoStorage(private val context: Context) {
         return dest
     }
 
-    fun importSessionFromUri(uri: Uri): File {
-        val dest = newSessionFile()
+    fun copyUriToCache(uri: Uri): File {
         val temp = File(cameraCacheDir(), "import_${UUID.randomUUID()}.bin")
         context.contentResolver.openInputStream(uri).use { input ->
             requireNotNull(input) { "Unable to open photo URI" }
             temp.outputStream().use { output -> input.copyTo(output) }
         }
+        return temp
+    }
+
+    fun importSessionFromUri(uri: Uri): File {
+        val dest = newSessionFile()
+        val temp = copyUriToCache(uri)
         try {
             PhotoProcessor.processToJpeg(temp, dest)
         } finally {

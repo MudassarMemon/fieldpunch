@@ -407,7 +407,8 @@ class PdfReportExporter(
         val file = photoFileResolver(photo.projectId, photo.fileName)
         val bitmap = PhotoProcessor.decodeSampled(file, 480)
         if (bitmap != null) {
-            canvas.drawBitmap(bitmap, null, dest, Paint(Paint.FILTER_BITMAP_FLAG))
+            val fitted = PdfThumbFit.fitCenter(bitmap.width.toFloat(), bitmap.height.toFloat(), dest)
+            canvas.drawBitmap(bitmap, null, fitted, Paint(Paint.FILTER_BITMAP_FLAG))
             bitmap.recycle()
         }
         val captionPaint = smallPaint()
@@ -596,7 +597,9 @@ class PdfReportExporter(
         fun matchesFilters(row: PunchItemWithPhotos, options: PdfExportOptions): Boolean {
             val status = PunchStatus.fromStorage(row.item.status)
             if (!options.includeDrafts && status == PunchStatus.DRAFT) return false
-            val statusOk = !options.openAndInProgressOnly || status != PunchStatus.CLOSED
+            val statusOk = !options.openAndInProgressOnly ||
+                status == PunchStatus.OPEN ||
+                status == PunchStatus.IN_PROGRESS
             val trades = row.trades.ifEmpty { row.item.trade.split(",").map { it.trim() } }
             val tradeOk = options.tradeFilter.isNullOrBlank() ||
                 trades.any { it == options.tradeFilter } ||

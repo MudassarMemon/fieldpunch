@@ -229,31 +229,95 @@ class FieldPunchRepositoryTest {
     }
 
     @Test
-    fun walkPhotoQueueConvertsAndAttaches() = runTest {
-        val projectId = repository.createProject("Walk job", "", "", "", "")
-        val walkA = repository.addGeneratedWalkPhoto(
-            projectId,
-            PhotoMetadata(10L, 45.5, -122.6, 315f),
-            "walk a",
-        ) { dest -> SamplePhotoFactory.writeJobsitePhoto(dest, "Walk", "A", 0xFFB45309.toInt()) }
-        val walkB = repository.addGeneratedWalkPhoto(
-            projectId,
-            PhotoMetadata(11L, 45.51, -122.61, 90f),
-            "walk b",
-        ) { dest -> SamplePhotoFactory.writeJobsitePhoto(dest, "Walk", "B", 0xFF1D4ED8.toInt()) }
-        assertThat(repository.getWalkPhotos(projectId)).hasSize(2)
-
-        val itemId = repository.convertWalkPhotosToItem(projectId, listOf(walkA), asDraft = true)
-        assertThat(repository.getItem(itemId)!!.status).isEqualTo(PunchStatus.DRAFT.name)
-        assertThat(repository.getPhotosForItem(itemId)).hasSize(1)
-        assertThat(repository.getWalkPhotos(projectId)).hasSize(1)
-
-        val existing = repository.createItem(
-            projectId, "Existing", "Lobby", "General", PunchPriority.LOW, PunchStatus.OPEN, "", null, "",
+    fun silentAutosaveDoesNotWriteHistoryUntilAuditedSave() = runTest {
+        val projectId = repository.createProject("Autosave job", "", "", "", "")
+        val itemId = repository.createItem(
+            projectId, "Original", "Lobby", "General", PunchPriority.MEDIUM, PunchStatus.OPEN, "", null, "",
         )
-        repository.attachWalkPhotosToItem(listOf(walkB), existing)
-        assertThat(repository.getPhotosForItem(existing)).hasSize(1)
-        assertThat(repository.getWalkPhotos(projectId)).isEmpty()
+        val existing = repository.getItem(itemId)!!
+        val baseline = com.fieldpunch.app.data.model.PunchEditSnapshot(
+            title = existing.title,
+            location = existing.location,
+            trades = listOf("General"),
+            subcontractors = emptyList(),
+            priority = existing.priority,
+            status = existing.status,
+            dueDateEpochDay = existing.dueDateEpochDay,
+            notes = existing.notes,
+        )
+        repository.updateItem(existing.copy(title = "Typ"), recordAudit = false)
+        repository.updateItem(repository.getItem(itemId)!!.copy(title = "Typing"), recordAudit = false)
+        repository.updateItem(repository.getItem(itemId)!!.copy(title = "Typed title"), recordAudit = false)
+        assertThat(repository.getItem(itemId)!!.title).isEqualTo("Typed title")
+        assertThat(repository.getUpdates(itemId).map { it.body }).doesNotContain("Title updated")
+
+        repository.updateItem(
+            repository.getItem(itemId)!!.copy(title = "Typed title"),
+            recordAudit = true,
+            auditFrom = baseline,
+        )
+        assertThat(repository.getUpdates(itemId).count { it.body == "Title updated" }).isEqualTo(1)
+    }
+
+    @Test
+    fun commaSafeTradeAndSubcontractorNamesStaySingleGroups() = runTest {
+        val projectId = repository.createProject("Comma job", "", "", "", "")
+        val trade = repository.addProjectTrade(projectId, "HVAC, Mechanical")
+        val sub = repository.addProjectSubcontractor(projectId, "ABC Plumbing, Inc")
+        assertThat(trade).isEqualTo("HVAC Mechanical")
+        assertThat(sub).isEqualTo("ABC Plumbing Inc")
+        val itemId = repository.createItem(
+            projectId = projectId,
+            title = "RTU rattle",
+            location = "Roof",
+            trade = trade,
+            priority = PunchPriority.MEDIUM,
+            status = PunchStatus.OPEN,
+            assignee = sub,
+            dueDateEpochDay = null,
+            notes = "",
+            trades = listOf(trade),
+            subcontractors = listOf(sub),
+        )
+        val item = repository.getItem(itemId)!!
+        assertThat(item.trade.split(",").map { it.trim() }).containsExactly("HVAC Mechanical")
+        assertThat(item.assignee.split(",").map { it.trim() }).containsExactly("ABC Plumbing Inc")
+        assertThat(repository.getItemTrades(itemId)).containsExactly("HVAC Mechanical")
+        assertThat(repository.getItemSubcontractors(itemId).map { it.subcontractorName })
+            .containsExactly("ABC Plumbing Inc")
+    }
+
+    @Test
+    fun savingExistingDraftKeepsDraftStatus() = runTest {
+        val projectId = repository.createProject("Draft save", "", "", "", "")
+        val draftId = repository.createItem(
+            projectId, "Draft closer", "Lobby", "General",
+            PunchPriority.MEDIUM, PunchStatus.DRAFT, "", null, "needs detail",
+        )
+        val existing = repository.getItem(draftId)!!
+        repository.updateItem(existing.copy(title = "Lobby closer draft", notes = "still drafting"))
+        val saved = repository.getItem(draftId)!!
+        assertThat(saved.status).isEqualTo(PunchStatus.DRAFT.name)
+        assertThat(saved.title).isEqualTo("Lobby closer draft")
+        assertThat(repository.statusCounts(projectId).draft).isEqualTo(1)
+        assertThat(repository.statusCounts(projectId).open).isEqualTo(0)
+    }
+
+    @Test
+    fun rewalkUpdateRequiresPhotosOrNoteAndDoesNotInventEmptyRewalk() = runTest {
+        val projectId = repository.createProject("Rewalk job", "", "", "", "")
+        val itemId = repository.createItem(
+            projectId, "Door", "Lobby", "General", PunchPriority.MEDIUM, PunchStatus.OPEN, "", null, "",
+        )
+        val before = repository.getUpdates(itemId).size
+        try {
+            repository.addManualUpdate(itemId, "", sessionPhotos = emptyList(), rewalk = true)
+            throw AssertionError("Empty re-walk should be rejected")
+        } catch (error: IllegalArgumentException) {
+            assertThat(error.message).contains("note or a re-walk photo")
+        }
+        assertThat(repository.getUpdates(itemId)).hasSize(before)
+        assertThat(repository.getUpdates(itemId).none { it.body == "Re-walk photos attached" }).isTrue()
     }
 
     @Test

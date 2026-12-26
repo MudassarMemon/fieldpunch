@@ -1,7 +1,6 @@
 package com.fieldpunch.app.ui.screens
 
 import android.content.Intent
-import android.graphics.BitmapFactory
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
@@ -53,7 +52,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -76,6 +74,7 @@ import com.fieldpunch.app.ui.JobsiteThumbShape
 import com.fieldpunch.app.ui.JobsiteTopAppBar
 import com.fieldpunch.app.ui.PunchGroupBy
 import com.fieldpunch.app.ui.jobsiteCardBorder
+import com.fieldpunch.app.ui.rememberSampledBitmap
 import com.fieldpunch.app.ui.theme.JobsiteColors
 import kotlinx.coroutines.launch
 import java.io.File
@@ -225,7 +224,7 @@ fun ProjectDetailScreen(
             containerColor = JobsiteColors.Card,
             contentColor = JobsiteColors.OnCanvas,
         ) {
-            Column(Modifier.padding(16.dp)) {
+            Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 28.dp)) {
                 Text("Filter & Group By", style = MaterialTheme.typography.titleMedium, color = JobsiteColors.OnCanvas)
                 Spacer(Modifier.height(12.dp))
                 Text("Status", style = MaterialTheme.typography.labelLarge, color = JobsiteColors.Muted)
@@ -351,9 +350,7 @@ private fun PunchItemCard(
     onCycleStatus: () -> Unit,
 ) {
     val status = PunchStatus.fromStorage(item.status)
-    val bitmap = remember(leadPhoto?.absolutePath, leadPhoto?.lastModified()) {
-        leadPhoto?.takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.absolutePath) }
-    }
+    val bitmap by rememberSampledBitmap(leadPhoto, maxEdge = 320)
     Card(
         onClick = onOpen,
         modifier = Modifier.fillMaxWidth(),
@@ -378,7 +375,7 @@ private fun PunchItemCard(
             ) {
                 if (bitmap != null) {
                     Image(
-                        bitmap = bitmap.asImageBitmap(),
+                        bitmap = bitmap!!,
                         contentDescription = "Lead photo",
                         modifier = Modifier
                             .size(64.dp)

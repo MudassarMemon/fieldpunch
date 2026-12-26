@@ -37,7 +37,7 @@ class SampleProjectSeederTest {
     }
 
     @Test
-    fun sampleProjectShowcasesDraftPartialMarkupRewalkAndWalkPhotos() = runTest {
+    fun sampleProjectShowcasesDraftPartialMarkupAndRewalk() = runTest {
         val projectId = SampleProjectSeeder(repository).loadSampleProject()
         val items = repository.getItemsWithPhotos(projectId)
         assertThat(items.any { it.item.status == PunchStatus.DRAFT.name }).isTrue()
@@ -48,6 +48,6 @@ class SampleProjectSeederTest {
         assertThat(partial.photos.any { it.markupJson.contains("oval") }).isTrue()
         assertThat(partial.photos.any { it.latitude != null && it.compassHeadingDegrees != null }).isTrue()
         assertThat(partial.updates.any { it.update.body.contains("2 weeks later") }).isTrue()
-        assertThat(repository.getWalkPhotos(projectId)).hasSize(2)
+        assertThat(repository.getPhotosForProject(projectId).none { it.isWalkPhoto }).isTrue()
     }
 }

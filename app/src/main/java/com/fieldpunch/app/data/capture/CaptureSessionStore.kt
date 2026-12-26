@@ -18,19 +18,16 @@ data class SessionPhoto(
 
 class CaptureSessionStore {
     var projectId: Long = 0L
-    var walkMode: Boolean = false
     var attachToItemId: Long? = null
     var rewalkUpdateForItemId: Long? = null
     val photos: MutableList<SessionPhoto> = mutableListOf()
 
     fun reset(
         projectId: Long,
-        walkMode: Boolean = false,
         attachToItemId: Long? = null,
         rewalkUpdateForItemId: Long? = null,
     ) {
         this.projectId = projectId
-        this.walkMode = walkMode
         this.attachToItemId = attachToItemId
         this.rewalkUpdateForItemId = rewalkUpdateForItemId
         photos.clear()

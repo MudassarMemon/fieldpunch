@@ -53,7 +53,7 @@ object PhotoProcessor {
         return BitmapFactory.decodeFile(file.absolutePath, options)
     }
 
-    private fun sampleSize(width: Int, height: Int, maxEdge: Int): Int {
+    fun sampleSize(width: Int, height: Int, maxEdge: Int): Int {
         var sample = 1
         var longest = max(width, height)
         while (longest / (sample * 2) >= maxEdge) {

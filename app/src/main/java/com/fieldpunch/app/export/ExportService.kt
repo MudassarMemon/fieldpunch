@@ -11,8 +11,6 @@ import com.fieldpunch.app.export.csv.CsvExporter
 import com.fieldpunch.app.export.pdf.PdfExportOptions
 import com.fieldpunch.app.export.pdf.PdfReportExporter
 import java.io.File
-import java.time.LocalDate
-import java.time.format.DateTimeFormatter
 
 enum class ExportKind { PDF, CSV }
 
@@ -82,9 +80,6 @@ class ExportService(
         }
     }
 
-    private fun uniqueExportFile(project: ProjectEntity, extension: String): File {
-        val stamp = LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE)
-        val safe = project.name.replace(Regex("[^A-Za-z0-9._-]+"), "_").trim('_').ifBlank { "project" }
-        return File(photoStorage.exportsDir(), "FieldPunch_${safe}_$stamp.$extension")
-    }
+    private fun uniqueExportFile(project: ProjectEntity, extension: String): File =
+        ExportFileNames.uniqueExportFile(photoStorage.exportsDir(), project, extension)
 }

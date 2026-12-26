@@ -1,11 +1,11 @@
 package com.fieldpunch.app.ui.screens
 
-import android.graphics.BitmapFactory
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.fieldpunch.app.data.capture.CaptureSessionStore
+import com.fieldpunch.app.data.files.PhotoProcessor
 import com.fieldpunch.app.data.files.PhotoStorage
 import com.fieldpunch.app.data.markup.MarkupAnnotation
 import com.fieldpunch.app.data.markup.MarkupColors
@@ -14,11 +14,12 @@ import com.fieldpunch.app.data.markup.MarkupPoint
 import com.fieldpunch.app.data.markup.MarkupTool
 import com.fieldpunch.app.data.markup.PhotoMarkup
 import com.fieldpunch.app.data.repo.FieldPunchRepository
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.io.File
+import kotlinx.coroutines.withContext
 
 data class PhotoMarkupUi(
     val image: ImageBitmap? = null,
@@ -51,7 +52,6 @@ class PhotoMarkupViewModel(
         ),
     )
     val ui: StateFlow<PhotoMarkupUi> = _ui
-    private var originalFile: File? = null
 
     init {
         viewModelScope.launch { load() }
@@ -59,7 +59,6 @@ class PhotoMarkupViewModel(
 
     fun setTool(tool: MarkupTool) = _ui.update { it.copy(tool = tool, selectedId = if (tool == MarkupTool.SELECT) it.selectedId else null) }
     fun setColor(color: Int) = _ui.update { it.copy(color = color) }
-    fun setTextDraft(value: String) = _ui.update { it.copy(textDraft = value) }
 
     fun undo() {
         _ui.update { state ->
@@ -227,8 +226,10 @@ class PhotoMarkupViewModel(
                 _ui.update { it.copy(error = "Photo not found") }
                 return
             }
-            originalFile = repository.originalPhotoFile(photo)
-            val bitmap = BitmapFactory.decodeFile(originalFile!!.absolutePath)
+            val original = repository.originalPhotoFile(photo)
+            val bitmap = withContext(Dispatchers.IO) {
+                PhotoProcessor.decodeSampled(original, PhotoProcessor.MAX_EDGE_PX)
+            }
             _ui.update {
                 it.copy(
                     image = bitmap?.asImageBitmap(),
@@ -244,8 +245,9 @@ class PhotoMarkupViewModel(
             _ui.update { it.copy(error = "No captured photo to mark up") }
             return
         }
-        originalFile = photo.originalFile
-        val bitmap = BitmapFactory.decodeFile(photo.originalFile.absolutePath)
+        val bitmap = withContext(Dispatchers.IO) {
+            PhotoProcessor.decodeSampled(photo.originalFile, PhotoProcessor.MAX_EDGE_PX)
+        }
         _ui.update {
             it.copy(
                 image = bitmap?.asImageBitmap(),

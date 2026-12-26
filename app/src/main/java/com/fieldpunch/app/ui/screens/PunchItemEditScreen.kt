@@ -1,6 +1,5 @@
 package com.fieldpunch.app.ui.screens
 
-import android.graphics.BitmapFactory
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -55,7 +54,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
@@ -86,6 +84,7 @@ import com.fieldpunch.app.ui.JobsiteTopAppBar
 import com.fieldpunch.app.ui.PunchItemEditorActions
 import com.fieldpunch.app.ui.jobsiteCardBorder
 import com.fieldpunch.app.ui.jobsiteCheckboxColors
+import com.fieldpunch.app.ui.rememberSampledBitmap
 import com.fieldpunch.app.ui.theme.JobsiteColors
 import java.io.File
 import java.time.Instant
@@ -526,9 +525,7 @@ private fun PhotoMetaDialog(
 
 @Composable
 private fun SessionPhotoPreviewDialog(photo: SessionPhoto, onDismiss: () -> Unit) {
-    val bitmap = remember(photo.displayFile.absolutePath, photo.displayFile.lastModified()) {
-        if (photo.displayFile.exists()) BitmapFactory.decodeFile(photo.displayFile.absolutePath) else null
-    }
+    val bitmap by rememberSampledBitmap(photo.displayFile, maxEdge = 1280)
     Dialog(onDismissRequest = onDismiss) {
         Box(
             modifier = Modifier
@@ -539,7 +536,7 @@ private fun SessionPhotoPreviewDialog(photo: SessionPhoto, onDismiss: () -> Unit
         ) {
             if (bitmap != null) {
                 Image(
-                    bitmap = bitmap.asImageBitmap(),
+                    bitmap = bitmap!!,
                     contentDescription = "Preview photo",
                     modifier = Modifier.fillMaxWidth(),
                     contentScale = ContentScale.Fit,
@@ -600,9 +597,7 @@ private fun PhotoActionCard(
     onEdit: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    val bitmap = remember(file.absolutePath, file.lastModified()) {
-        if (file.exists()) BitmapFactory.decodeFile(file.absolutePath) else null
-    }
+    val bitmap by rememberSampledBitmap(file, maxEdge = 512)
     Card(
         modifier = Modifier.width(196.dp),
         shape = JobsiteCardShape,
@@ -612,7 +607,7 @@ private fun PhotoActionCard(
         Column(Modifier.padding(8.dp)) {
             if (bitmap != null) {
                 Image(
-                    bitmap = bitmap.asImageBitmap(),
+                    bitmap = bitmap!!,
                     contentDescription = title,
                     modifier = Modifier
                         .fillMaxWidth()
