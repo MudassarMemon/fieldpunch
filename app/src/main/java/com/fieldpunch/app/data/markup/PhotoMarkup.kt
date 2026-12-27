@@ -18,7 +18,9 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 
-enum class MarkupTool { OVAL, ARROW, FREEHAND, TEXT, SELECT }
+enum class MarkupTool { DRAW, SHAPES, TEXT, ERASER, MOVE }
+
+enum class MarkupShape { CIRCLE, ARROW, RECTANGLE, TRIANGLE, CLOUD }
 
 data class MarkupPoint(val x: Float, val y: Float)
 
@@ -27,6 +29,36 @@ sealed class MarkupAnnotation {
     abstract val color: Int
 
     data class Oval(
+        override val color: Int,
+        val left: Float,
+        val top: Float,
+        val right: Float,
+        val bottom: Float,
+        val strokeWidth: Float = MarkupStroke.DEFAULT,
+        override val id: String = UUID.randomUUID().toString(),
+    ) : MarkupAnnotation()
+
+    data class Rect(
+        override val color: Int,
+        val left: Float,
+        val top: Float,
+        val right: Float,
+        val bottom: Float,
+        val strokeWidth: Float = MarkupStroke.DEFAULT,
+        override val id: String = UUID.randomUUID().toString(),
+    ) : MarkupAnnotation()
+
+    data class Triangle(
+        override val color: Int,
+        val left: Float,
+        val top: Float,
+        val right: Float,
+        val bottom: Float,
+        val strokeWidth: Float = MarkupStroke.DEFAULT,
+        override val id: String = UUID.randomUUID().toString(),
+    ) : MarkupAnnotation()
+
+    data class Cloud(
         override val color: Int,
         val left: Float,
         val top: Float,
@@ -63,6 +95,7 @@ sealed class MarkupAnnotation {
         val bold: Boolean = false,
         val italic: Boolean = false,
         val underline: Boolean = false,
+        val font: String = MarkupFonts.SANS,
         override val id: String = UUID.randomUUID().toString(),
     ) : MarkupAnnotation()
 }
@@ -74,7 +107,7 @@ object MarkupColors {
     val white = Color.WHITE
     val orange = Color.parseColor("#F97316")
     val black = Color.BLACK
-    val all = listOf("Red" to red, "Yellow" to yellow, "Blue" to blue, "White" to white, "Orange" to orange)
+    val all = listOf("Red" to red, "Yellow" to yellow, "Blue" to blue, "White" to white, "Orange" to orange, "Black" to black)
 }
 
 object MarkupEditor {
@@ -105,6 +138,11 @@ object MarkupEditor {
             val ny = (y - cy) / ry
             nx * nx + ny * ny <= 1.15f
         }
+        is MarkupAnnotation.Rect -> hitsBounds(annotation.left, annotation.top, annotation.right, annotation.bottom, x, y, slop)
+        is MarkupAnnotation.Triangle -> hitsBounds(annotation.left, annotation.top, annotation.right, annotation.bottom, x, y, slop) &&
+            (hitsPolyline(MarkupCloud.trianglePoints(annotation.left, annotation.top, annotation.right, annotation.bottom), x, y, slop + 0.02f, closed = true) ||
+                pointInTriangle(x, y, MarkupCloud.trianglePoints(annotation.left, annotation.top, annotation.right, annotation.bottom)))
+        is MarkupAnnotation.Cloud -> hitsBounds(annotation.left, annotation.top, annotation.right, annotation.bottom, x, y, slop)
         is MarkupAnnotation.Arrow -> distanceToSegment(x, y, annotation.startX, annotation.startY, annotation.endX, annotation.endY) <= slop
         is MarkupAnnotation.Freehand -> annotation.points.zipWithNext().any { (a, b) ->
             distanceToSegment(x, y, a.x, a.y, b.x, b.y) <= slop
@@ -115,6 +153,20 @@ object MarkupEditor {
         }
     }
 
+    fun hitsResizeHandle(
+        annotation: MarkupAnnotation,
+        x: Float,
+        y: Float,
+        slop: Float = 0.05f,
+        imageWidth: Float = 1000f,
+        imageHeight: Float = 1000f,
+    ): Boolean {
+        val box = PhotoMarkup.selectionRect(annotation, imageWidth, imageHeight)
+        val handleX = box.right / imageWidth
+        val handleY = box.bottom / imageHeight
+        return hypot((x - handleX).toDouble(), (y - handleY).toDouble()) <= slop
+    }
+
     fun hitsResizeHandle(annotation: MarkupAnnotation.Oval, x: Float, y: Float, slop: Float = 0.05f): Boolean {
         val right = max(annotation.left, annotation.right)
         val bottom = max(annotation.top, annotation.bottom)
@@ -123,6 +175,24 @@ object MarkupEditor {
 
     fun move(annotation: MarkupAnnotation, dx: Float, dy: Float): MarkupAnnotation = when (annotation) {
         is MarkupAnnotation.Oval -> annotation.copy(
+            left = annotation.left + dx,
+            top = annotation.top + dy,
+            right = annotation.right + dx,
+            bottom = annotation.bottom + dy,
+        )
+        is MarkupAnnotation.Rect -> annotation.copy(
+            left = annotation.left + dx,
+            top = annotation.top + dy,
+            right = annotation.right + dx,
+            bottom = annotation.bottom + dy,
+        )
+        is MarkupAnnotation.Triangle -> annotation.copy(
+            left = annotation.left + dx,
+            top = annotation.top + dy,
+            right = annotation.right + dx,
+            bottom = annotation.bottom + dy,
+        )
+        is MarkupAnnotation.Cloud -> annotation.copy(
             left = annotation.left + dx,
             top = annotation.top + dy,
             right = annotation.right + dx,
@@ -148,6 +218,15 @@ object MarkupEditor {
         return annotation.copy(left = left, top = top, right = right, bottom = bottom)
     }
 
+    fun resize(annotation: MarkupAnnotation, handleX: Float, handleY: Float): MarkupAnnotation {
+        val bounds = boundsNorm(annotation)
+        val left = bounds[0]
+        val top = bounds[1]
+        val right = max(handleX, left + 0.04f).coerceAtMost(1f)
+        val bottom = max(handleY, top + 0.04f).coerceAtMost(1f)
+        return mapBounds(annotation, bounds[0], bounds[1], bounds[2], bounds[3], left, top, right, bottom)
+    }
+
     fun scaleOval(annotation: MarkupAnnotation.Oval, factor: Float): MarkupAnnotation.Oval {
         val cx = (annotation.left + annotation.right) / 2f
         val cy = (annotation.top + annotation.bottom) / 2f
@@ -161,8 +240,33 @@ object MarkupEditor {
         )
     }
 
+    fun scale(annotation: MarkupAnnotation, factor: Float): MarkupAnnotation {
+        if (annotation is MarkupAnnotation.TextCallout) {
+            return annotation.copy(scale = (annotation.scale * factor).coerceIn(0.7f, 2.8f))
+        }
+        val bounds = boundsNorm(annotation)
+        val cx = (bounds[0] + bounds[2]) / 2f
+        val cy = (bounds[1] + bounds[3]) / 2f
+        val halfW = max((bounds[2] - bounds[0]) / 2f * factor, 0.02f)
+        val halfH = max((bounds[3] - bounds[1]) / 2f * factor, 0.02f)
+        return mapBounds(
+            annotation,
+            bounds[0],
+            bounds[1],
+            bounds[2],
+            bounds[3],
+            (cx - halfW).coerceIn(0f, 1f),
+            (cy - halfH).coerceIn(0f, 1f),
+            (cx + halfW).coerceIn(0f, 1f),
+            (cy + halfH).coerceIn(0f, 1f),
+        )
+    }
+
     fun withStroke(annotation: MarkupAnnotation, strokeWidth: Float): MarkupAnnotation = when (annotation) {
         is MarkupAnnotation.Oval -> annotation.copy(strokeWidth = strokeWidth)
+        is MarkupAnnotation.Rect -> annotation.copy(strokeWidth = strokeWidth)
+        is MarkupAnnotation.Triangle -> annotation.copy(strokeWidth = strokeWidth)
+        is MarkupAnnotation.Cloud -> annotation.copy(strokeWidth = strokeWidth)
         is MarkupAnnotation.Arrow -> annotation.copy(strokeWidth = strokeWidth)
         is MarkupAnnotation.Freehand -> annotation.copy(strokeWidth = strokeWidth)
         is MarkupAnnotation.TextCallout -> annotation
@@ -170,9 +274,24 @@ object MarkupEditor {
 
     fun withColor(annotation: MarkupAnnotation, color: Int): MarkupAnnotation = when (annotation) {
         is MarkupAnnotation.Oval -> annotation.copy(color = color)
+        is MarkupAnnotation.Rect -> annotation.copy(color = color)
+        is MarkupAnnotation.Triangle -> annotation.copy(color = color)
+        is MarkupAnnotation.Cloud -> annotation.copy(color = color)
         is MarkupAnnotation.Arrow -> annotation.copy(color = color)
         is MarkupAnnotation.Freehand -> annotation.copy(color = color)
         is MarkupAnnotation.TextCallout -> annotation.copy(color = color)
+    }
+
+    fun eraseAt(
+        annotations: List<MarkupAnnotation>,
+        x: Float,
+        y: Float,
+        slop: Float = 0.055f,
+        imageWidth: Float = 1000f,
+        imageHeight: Float = 1000f,
+    ): List<MarkupAnnotation> {
+        val hit = hitTest(annotations, x, y, slop, imageWidth, imageHeight) ?: return annotations
+        return delete(annotations, hit.id)
     }
 
     fun delete(annotations: List<MarkupAnnotation>, id: String): List<MarkupAnnotation> =
@@ -186,6 +305,149 @@ object MarkupEditor {
         imageWidth: Float = 1000f,
         imageHeight: Float = 1000f,
     ): FloatArray = MarkupText.boundsNorm(annotation, imageWidth, imageHeight)
+
+    fun boundsNorm(annotation: MarkupAnnotation): FloatArray = when (annotation) {
+        is MarkupAnnotation.Oval -> floatArrayOf(
+            min(annotation.left, annotation.right),
+            min(annotation.top, annotation.bottom),
+            max(annotation.left, annotation.right),
+            max(annotation.top, annotation.bottom),
+        )
+        is MarkupAnnotation.Rect -> floatArrayOf(
+            min(annotation.left, annotation.right),
+            min(annotation.top, annotation.bottom),
+            max(annotation.left, annotation.right),
+            max(annotation.top, annotation.bottom),
+        )
+        is MarkupAnnotation.Triangle -> floatArrayOf(
+            min(annotation.left, annotation.right),
+            min(annotation.top, annotation.bottom),
+            max(annotation.left, annotation.right),
+            max(annotation.top, annotation.bottom),
+        )
+        is MarkupAnnotation.Cloud -> floatArrayOf(
+            min(annotation.left, annotation.right),
+            min(annotation.top, annotation.bottom),
+            max(annotation.left, annotation.right),
+            max(annotation.top, annotation.bottom),
+        )
+        is MarkupAnnotation.Arrow -> floatArrayOf(
+            min(annotation.startX, annotation.endX),
+            min(annotation.startY, annotation.endY),
+            max(annotation.startX, annotation.endX),
+            max(annotation.startY, annotation.endY),
+        )
+        is MarkupAnnotation.Freehand -> floatArrayOf(
+            annotation.points.minOfOrNull { it.x } ?: 0f,
+            annotation.points.minOfOrNull { it.y } ?: 0f,
+            annotation.points.maxOfOrNull { it.x } ?: 0f,
+            annotation.points.maxOfOrNull { it.y } ?: 0f,
+        )
+        is MarkupAnnotation.TextCallout -> textBounds(annotation)
+    }
+
+    private fun mapBounds(
+        annotation: MarkupAnnotation,
+        oldLeft: Float,
+        oldTop: Float,
+        oldRight: Float,
+        oldBottom: Float,
+        newLeft: Float,
+        newTop: Float,
+        newRight: Float,
+        newBottom: Float,
+    ): MarkupAnnotation {
+        val oldW = (oldRight - oldLeft).coerceAtLeast(0.0001f)
+        val oldH = (oldBottom - oldTop).coerceAtLeast(0.0001f)
+        fun mapX(x: Float) = newLeft + ((x - oldLeft) / oldW) * (newRight - newLeft)
+        fun mapY(y: Float) = newTop + ((y - oldTop) / oldH) * (newBottom - newTop)
+        return when (annotation) {
+            is MarkupAnnotation.Oval -> annotation.copy(left = newLeft, top = newTop, right = newRight, bottom = newBottom)
+            is MarkupAnnotation.Rect -> annotation.copy(left = newLeft, top = newTop, right = newRight, bottom = newBottom)
+            is MarkupAnnotation.Triangle -> annotation.copy(left = newLeft, top = newTop, right = newRight, bottom = newBottom)
+            is MarkupAnnotation.Cloud -> annotation.copy(left = newLeft, top = newTop, right = newRight, bottom = newBottom)
+            is MarkupAnnotation.Arrow -> annotation.copy(
+                startX = mapX(annotation.startX),
+                startY = mapY(annotation.startY),
+                endX = mapX(annotation.endX),
+                endY = mapY(annotation.endY),
+            )
+            is MarkupAnnotation.Freehand -> annotation.copy(
+                points = annotation.points.map { MarkupPoint(mapX(it.x), mapY(it.y)) },
+            )
+            is MarkupAnnotation.TextCallout -> {
+                val factor = ((newBottom - newTop) / oldH).coerceIn(0.4f, 3f)
+                annotation.copy(
+                    x = newLeft,
+                    y = newTop,
+                    scale = (annotation.scale * factor).coerceIn(0.7f, 2.8f),
+                )
+            }
+        }
+    }
+
+    private fun hitsBounds(
+        left: Float,
+        top: Float,
+        right: Float,
+        bottom: Float,
+        x: Float,
+        y: Float,
+        slop: Float,
+    ): Boolean {
+        val l = min(left, right) - slop
+        val t = min(top, bottom) - slop
+        val r = max(left, right) + slop
+        val b = max(top, bottom) + slop
+        return x in l..r && y in t..b
+    }
+
+    private fun pointInTriangle(x: Float, y: Float, points: List<MarkupPoint>): Boolean {
+        if (points.size < 3) return false
+        fun sign(p1: MarkupPoint, p2: MarkupPoint, p3x: Float, p3y: Float): Float =
+            (p1.x - p3x) * (p2.y - p3y) - (p2.x - p3x) * (p1.y - p3y)
+        val b1 = sign(points[0], points[1], x, y) < 0f
+        val b2 = sign(points[1], points[2], x, y) < 0f
+        val b3 = sign(points[2], points[0], x, y) < 0f
+        return b1 == b2 && b2 == b3
+    }
+
+    private fun hitsBoxStroke(
+        left: Float,
+        top: Float,
+        right: Float,
+        bottom: Float,
+        x: Float,
+        y: Float,
+        slop: Float,
+    ): Boolean {
+        val l = min(left, right)
+        val t = min(top, bottom)
+        val r = max(left, right)
+        val b = max(top, bottom)
+        return distanceToSegment(x, y, l, t, r, t) <= slop ||
+            distanceToSegment(x, y, r, t, r, b) <= slop ||
+            distanceToSegment(x, y, r, b, l, b) <= slop ||
+            distanceToSegment(x, y, l, b, l, t) <= slop
+    }
+
+    private fun hitsPolyline(
+        points: List<MarkupPoint>,
+        x: Float,
+        y: Float,
+        slop: Float,
+        closed: Boolean,
+    ): Boolean {
+        if (points.size < 2) return false
+        val segments = points.zipWithNext()
+        if (segments.any { (a, b) -> distanceToSegment(x, y, a.x, a.y, b.x, b.y) <= slop }) return true
+        if (closed) {
+            val first = points.first()
+            val last = points.last()
+            if (distanceToSegment(x, y, last.x, last.y, first.x, first.y) <= slop) return true
+        }
+        return false
+    }
 
     private fun distanceToSegment(px: Float, py: Float, x1: Float, y1: Float, x2: Float, y2: Float): Float {
         val dx = x2 - x1
@@ -208,6 +470,30 @@ object PhotoMarkup {
             when (annotation) {
                 is MarkupAnnotation.Oval -> {
                     obj.put("type", "oval")
+                    obj.put("left", annotation.left.toDouble())
+                    obj.put("top", annotation.top.toDouble())
+                    obj.put("right", annotation.right.toDouble())
+                    obj.put("bottom", annotation.bottom.toDouble())
+                    obj.put("strokeWidth", annotation.strokeWidth.toDouble())
+                }
+                is MarkupAnnotation.Rect -> {
+                    obj.put("type", "rect")
+                    obj.put("left", annotation.left.toDouble())
+                    obj.put("top", annotation.top.toDouble())
+                    obj.put("right", annotation.right.toDouble())
+                    obj.put("bottom", annotation.bottom.toDouble())
+                    obj.put("strokeWidth", annotation.strokeWidth.toDouble())
+                }
+                is MarkupAnnotation.Triangle -> {
+                    obj.put("type", "triangle")
+                    obj.put("left", annotation.left.toDouble())
+                    obj.put("top", annotation.top.toDouble())
+                    obj.put("right", annotation.right.toDouble())
+                    obj.put("bottom", annotation.bottom.toDouble())
+                    obj.put("strokeWidth", annotation.strokeWidth.toDouble())
+                }
+                is MarkupAnnotation.Cloud -> {
+                    obj.put("type", "cloud")
                     obj.put("left", annotation.left.toDouble())
                     obj.put("top", annotation.top.toDouble())
                     obj.put("right", annotation.right.toDouble())
@@ -242,6 +528,7 @@ object PhotoMarkup {
                     obj.put("bold", annotation.bold)
                     obj.put("italic", annotation.italic)
                     obj.put("underline", annotation.underline)
+                    obj.put("font", MarkupFonts.normalize(annotation.font))
                 }
             }
             array.put(obj)
@@ -261,6 +548,39 @@ object PhotoMarkup {
                 when (obj.optString("type")) {
                     "oval" -> add(
                         MarkupAnnotation.Oval(
+                            color,
+                            obj.getDouble("left").toFloat(),
+                            obj.getDouble("top").toFloat(),
+                            obj.getDouble("right").toFloat(),
+                            obj.getDouble("bottom").toFloat(),
+                            stroke,
+                            id,
+                        ),
+                    )
+                    "rect" -> add(
+                        MarkupAnnotation.Rect(
+                            color,
+                            obj.getDouble("left").toFloat(),
+                            obj.getDouble("top").toFloat(),
+                            obj.getDouble("right").toFloat(),
+                            obj.getDouble("bottom").toFloat(),
+                            stroke,
+                            id,
+                        ),
+                    )
+                    "triangle" -> add(
+                        MarkupAnnotation.Triangle(
+                            color,
+                            obj.getDouble("left").toFloat(),
+                            obj.getDouble("top").toFloat(),
+                            obj.getDouble("right").toFloat(),
+                            obj.getDouble("bottom").toFloat(),
+                            stroke,
+                            id,
+                        ),
+                    )
+                    "cloud" -> add(
+                        MarkupAnnotation.Cloud(
                             color,
                             obj.getDouble("left").toFloat(),
                             obj.getDouble("top").toFloat(),
@@ -306,6 +626,7 @@ object PhotoMarkup {
                                 bold = obj.optBoolean("bold", false),
                                 italic = obj.optBoolean("italic", false),
                                 underline = obj.optBoolean("underline", false),
+                                font = MarkupFonts.normalize(obj.optString("font", MarkupFonts.SANS)),
                                 id = id,
                             ),
                         )
@@ -362,6 +683,31 @@ object PhotoMarkup {
                         paint,
                     )
                 }
+                is MarkupAnnotation.Rect -> {
+                    canvas.drawRect(
+                        min(annotation.left, annotation.right) * width,
+                        min(annotation.top, annotation.bottom) * height,
+                        max(annotation.left, annotation.right) * width,
+                        max(annotation.top, annotation.bottom) * height,
+                        paint,
+                    )
+                }
+                is MarkupAnnotation.Triangle -> {
+                    val points = MarkupCloud.trianglePoints(annotation.left, annotation.top, annotation.right, annotation.bottom)
+                    val path = Path().apply {
+                        moveTo(points[0].x * width, points[0].y * height)
+                        lineTo(points[1].x * width, points[1].y * height)
+                        lineTo(points[2].x * width, points[2].y * height)
+                        close()
+                    }
+                    canvas.drawPath(path, paint)
+                }
+                is MarkupAnnotation.Cloud -> {
+                    canvas.drawPath(
+                        MarkupCloud.path(annotation.left, annotation.top, annotation.right, annotation.bottom, width, height),
+                        paint,
+                    )
+                }
                 is MarkupAnnotation.Arrow -> {
                     val x1 = annotation.startX * width
                     val y1 = annotation.startY * height
@@ -405,19 +751,35 @@ object PhotoMarkup {
                 }
                 val box = selectionRect(annotation, width, height)
                 canvas.drawRect(box, highlight)
-                if (annotation is MarkupAnnotation.Oval) {
-                    val handle = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = Color.parseColor("#F97316")
-                        style = Paint.Style.FILL
-                    }
-                    canvas.drawCircle(box.right, box.bottom, max(10f, width / 80f), handle)
+                val handle = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.parseColor("#F97316")
+                    style = Paint.Style.FILL
                 }
+                canvas.drawCircle(box.right, box.bottom, max(10f, width / 80f), handle)
             }
         }
     }
 
     fun selectionRect(annotation: MarkupAnnotation, width: Float, height: Float): RectF = when (annotation) {
         is MarkupAnnotation.Oval -> RectF(
+            min(annotation.left, annotation.right) * width,
+            min(annotation.top, annotation.bottom) * height,
+            max(annotation.left, annotation.right) * width,
+            max(annotation.top, annotation.bottom) * height,
+        )
+        is MarkupAnnotation.Rect -> RectF(
+            min(annotation.left, annotation.right) * width,
+            min(annotation.top, annotation.bottom) * height,
+            max(annotation.left, annotation.right) * width,
+            max(annotation.top, annotation.bottom) * height,
+        )
+        is MarkupAnnotation.Triangle -> RectF(
+            min(annotation.left, annotation.right) * width,
+            min(annotation.top, annotation.bottom) * height,
+            max(annotation.left, annotation.right) * width,
+            max(annotation.top, annotation.bottom) * height,
+        )
+        is MarkupAnnotation.Cloud -> RectF(
             min(annotation.left, annotation.right) * width,
             min(annotation.top, annotation.bottom) * height,
             max(annotation.left, annotation.right) * width,
@@ -444,6 +806,9 @@ object PhotoMarkup {
 
     fun strokeOf(annotation: MarkupAnnotation): Float = when (annotation) {
         is MarkupAnnotation.Oval -> annotation.strokeWidth
+        is MarkupAnnotation.Rect -> annotation.strokeWidth
+        is MarkupAnnotation.Triangle -> annotation.strokeWidth
+        is MarkupAnnotation.Cloud -> annotation.strokeWidth
         is MarkupAnnotation.Arrow -> annotation.strokeWidth
         is MarkupAnnotation.Freehand -> annotation.strokeWidth
         is MarkupAnnotation.TextCallout -> MarkupStroke.DEFAULT

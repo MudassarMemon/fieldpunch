@@ -3,7 +3,6 @@ package com.fieldpunch.app.data.markup
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
-import android.graphics.Typeface
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
@@ -30,16 +29,10 @@ object MarkupText {
     }
 
     fun paint(annotation: MarkupAnnotation.TextCallout, imageHeight: Float): TextPaint {
-        val style = when {
-            annotation.bold && annotation.italic -> Typeface.BOLD_ITALIC
-            annotation.bold -> Typeface.BOLD
-            annotation.italic -> Typeface.ITALIC
-            else -> Typeface.NORMAL
-        }
         return TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = annotation.color
             textSize = fontSizePx(imageHeight, annotation.scale)
-            typeface = Typeface.create(Typeface.SANS_SERIF, style)
+            typeface = MarkupFonts.typeface(annotation.font, annotation.bold, annotation.italic)
             isUnderlineText = annotation.underline
         }
     }
