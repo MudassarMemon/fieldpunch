@@ -20,7 +20,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 
-enum class MarkupTool { PAN, DRAW, SHAPES, TEXT, ERASER }
+enum class MarkupTool { SELECT, PAN, DRAW, SHAPES, TEXT, ERASER }
 
 enum class MarkupShape { CIRCLE, ARROW, RECTANGLE, TRIANGLE, CLOUD }
 
@@ -330,24 +330,30 @@ object MarkupEditor {
         imageHeight: Float = 1000f,
     ): MarkupHandle? {
         val box = PhotoMarkup.selectionRect(annotation, imageWidth, imageHeight)
-        fun near(px: Float, py: Float) = hypot(((x * imageWidth) - px).toDouble(), ((y * imageHeight) - py).toDouble()) <= slop * imageWidth
         if (annotation is MarkupAnnotation.Arrow) {
             if (hypot((x - annotation.startX).toDouble(), (y - annotation.startY).toDouble()) <= slop) return MarkupHandle.START
             if (hypot((x - annotation.endX).toDouble(), (y - annotation.endY).toDouble()) <= slop) return MarkupHandle.END
         }
-        val deleteX = box.right
-        val deleteY = box.top - slop * imageHeight * 1.4f
-        if (near(deleteX, deleteY)) {
+        val handles = listOf(
+            MarkupHandle.TOP_LEFT to (box.left to box.top),
+            MarkupHandle.BOTTOM_LEFT to (box.left to box.bottom),
+            MarkupHandle.BOTTOM_RIGHT to (box.right to box.bottom),
+            MarkupHandle.RIGHT to (box.right to (box.top + box.bottom) / 2f),
+            MarkupHandle.LEFT to (box.left to (box.top + box.bottom) / 2f),
+            MarkupHandle.TOP to ((box.left + box.right) / 2f to box.top),
+            MarkupHandle.BOTTOM to ((box.left + box.right) / 2f to box.bottom),
+        )
+        val deleteDistance = hypot(((x * imageWidth) - box.right).toDouble(), ((y * imageHeight) - box.top).toDouble())
+        val nearestHandle = handles.minByOrNull { (_, point) ->
+            hypot(((x * imageWidth) - point.first).toDouble(), ((y * imageHeight) - point.second).toDouble())
+        }
+        val nearestHandleDistance = nearestHandle?.let { (_, point) ->
+            hypot(((x * imageWidth) - point.first).toDouble(), ((y * imageHeight) - point.second).toDouble())
+        } ?: Double.MAX_VALUE
+        if (deleteDistance <= MarkupDeleteHit.radiusPx(imageWidth) && deleteDistance <= nearestHandleDistance) {
             return MarkupHandle.DELETE
         }
-        if (near(box.left, box.top)) return MarkupHandle.TOP_LEFT
-        if (near(box.right, box.top)) return MarkupHandle.TOP_RIGHT
-        if (near(box.left, box.bottom)) return MarkupHandle.BOTTOM_LEFT
-        if (near(box.right, box.bottom)) return MarkupHandle.BOTTOM_RIGHT
-        if (near(box.right, (box.top + box.bottom) / 2f)) return MarkupHandle.RIGHT
-        if (near(box.left, (box.top + box.bottom) / 2f)) return MarkupHandle.LEFT
-        if (near((box.left + box.right) / 2f, box.top)) return MarkupHandle.TOP
-        if (near((box.left + box.right) / 2f, box.bottom)) return MarkupHandle.BOTTOM
+        if (nearestHandle != null && nearestHandleDistance <= slop * imageWidth) return nearestHandle.first
         if (hits(annotation, x, y, slop, imageWidth, imageHeight)) return MarkupHandle.BODY
         return null
     }
@@ -949,7 +955,6 @@ object PhotoMarkup {
         val radius = max(10f, width / 80f)
         listOf(
             box.left to box.top,
-            box.right to box.top,
             box.left to box.bottom,
             box.right to box.bottom,
             box.right to (box.top + box.bottom) / 2f,
@@ -962,19 +967,20 @@ object PhotoMarkup {
             canvas.drawCircle(annotation.endX * width, annotation.endY * height, radius, handle)
         }
         val deleteX = box.right
-        val deleteY = box.top - radius * 2.2f
+        val deleteY = box.top
+        val deleteRadius = MarkupDeleteHit.radiusPx(width)
         val deleteFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.parseColor("#E53935")
             style = Paint.Style.FILL
         }
-        canvas.drawCircle(deleteX, deleteY, radius * 1.15f, deleteFill)
+        canvas.drawCircle(deleteX, deleteY, deleteRadius * 0.72f, deleteFill)
         val cross = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
             style = Paint.Style.STROKE
-            strokeWidth = max(2.5f, radius * 0.28f)
+            strokeWidth = max(3f, deleteRadius * 0.16f)
             strokeCap = Paint.Cap.ROUND
         }
-        val arm = radius * 0.45f
+        val arm = deleteRadius * 0.32f
         canvas.drawLine(deleteX - arm, deleteY - arm, deleteX + arm, deleteY + arm, cross)
         canvas.drawLine(deleteX + arm, deleteY - arm, deleteX - arm, deleteY + arm, cross)
     }

@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -89,6 +90,7 @@ import com.fieldpunch.app.data.markup.MarkupAnnotation
 import com.fieldpunch.app.data.markup.MarkupBackgrounds
 import com.fieldpunch.app.data.markup.MarkupCloud
 import com.fieldpunch.app.data.markup.MarkupColors
+import com.fieldpunch.app.data.markup.MarkupDeleteHit
 import com.fieldpunch.app.data.markup.MarkupEditor
 import com.fieldpunch.app.data.markup.MarkupEraser
 import com.fieldpunch.app.data.markup.MarkupFit
@@ -146,6 +148,20 @@ fun PhotoMarkupScreen(
     fun norm(offset: Offset): Pair<Float, Float>? {
         val size = canvasSizeState.value
         return MarkupFit.toNormalizedThroughViewport(
+            x = offset.x,
+            y = offset.y,
+            rect = imageRect(),
+            canvasWidth = size.width.coerceAtLeast(1).toFloat(),
+            canvasHeight = size.height.coerceAtLeast(1).toFloat(),
+            zoom = zoomState.value,
+            panX = panXState.value,
+            panY = panYState.value,
+        )
+    }
+
+    fun unclampedNorm(offset: Offset): Pair<Float, Float>? {
+        val size = canvasSizeState.value
+        return MarkupFit.toNormalizedThroughViewportUnclamped(
             x = offset.x,
             y = offset.y,
             rect = imageRect(),
@@ -243,42 +259,97 @@ fun PhotoMarkupScreen(
                         val startMapped = norm(down.position)
                         val imageWidth = currentUi.image?.width?.toFloat() ?: 1000f
                         val imageHeight = currentUi.image?.height?.toFloat() ?: 1000f
+                        val canvas = canvasSizeState.value
+                        val deleteTouchPx = 28.dp.toPx()
+                        var deleteHit = false
+                        if ((currentUi.tool == MarkupTool.SELECT || currentUi.editingTextId != null) &&
+                            currentUi.selectedId != null
+                        ) {
+                            val selectedForDelete = currentUi.annotations.firstOrNull { it.id == currentUi.selectedId }
+                            if (selectedForDelete != null &&
+                                MarkupDeleteHit.hitsScreen(
+                                    selectedForDelete,
+                                    down.position.x,
+                                    down.position.y,
+                                    canvas.width.coerceAtLeast(1).toFloat(),
+                                    canvas.height.coerceAtLeast(1).toFloat(),
+                                    imageWidth,
+                                    imageHeight,
+                                    zoomState.value,
+                                    panXState.value,
+                                    panYState.value,
+                                    deleteTouchPx,
+                                )
+                            ) {
+                                val mappedHandle = (startMapped ?: unclampedNorm(down.position))?.let { point ->
+                                    MarkupEditor.handleAt(
+                                        selectedForDelete,
+                                        point.first,
+                                        point.second,
+                                        imageWidth = imageWidth,
+                                        imageHeight = imageHeight,
+                                    )
+                                }
+                                deleteHit = !MarkupDeleteHit.nearerHandle(
+                                    selectedForDelete,
+                                    mappedHandle,
+                                    down.position.x,
+                                    down.position.y,
+                                    canvas.width.coerceAtLeast(1).toFloat(),
+                                    canvas.height.coerceAtLeast(1).toFloat(),
+                                    imageWidth,
+                                    imageHeight,
+                                    zoomState.value,
+                                    panXState.value,
+                                    panYState.value,
+                                )
+                            }
+                        }
                         if (startMapped != null) {
                             freehand += MarkupPoint(startMapped.first, startMapped.second)
-                            val selected = currentUi.annotations.firstOrNull { it.id == currentUi.selectedId }
-                            val handle = selected?.let {
+                        }
+                        val selected = currentUi.annotations.firstOrNull { it.id == currentUi.selectedId }
+                        val handlePoint = startMapped ?: unclampedNorm(down.position)
+                        val handle = if (!deleteHit && handlePoint != null &&
+                            (currentUi.tool == MarkupTool.SELECT || currentUi.editingTextId != null)
+                        ) {
+                            selected?.let {
                                 MarkupEditor.handleAt(
                                     it,
-                                    startMapped.first,
-                                    startMapped.second,
+                                    handlePoint.first,
+                                    handlePoint.second,
                                     imageWidth = imageWidth,
                                     imageHeight = imageHeight,
                                 )
                             }
-                            val hit = MarkupEditor.hitTest(
+                        } else {
+                            null
+                        }
+                        val hit = startMapped?.let {
+                            MarkupEditor.hitTest(
                                 currentUi.annotations,
-                                startMapped.first,
-                                startMapped.second,
+                                it.first,
+                                it.second,
                                 imageWidth = imageWidth,
                                 imageHeight = imageHeight,
                             )
-                            when {
-                                currentUi.tool == MarkupTool.ERASER -> {
-                                    viewModel.eraseAt(startMapped.first, startMapped.second)
-                                }
-                                handle != null && handle != MarkupHandle.BODY && handle != MarkupHandle.DELETE -> {
-                                    resizing = handle
-                                }
-                                currentUi.tool == MarkupTool.PAN -> panning = true
-                                currentUi.tool == MarkupTool.DRAW -> Unit
-                                currentUi.tool != MarkupTool.ERASER &&
-                                    (handle == MarkupHandle.BODY || hit != null) &&
-                                    currentUi.tool != MarkupTool.DRAW -> {
-                                    val target = hit ?: selected
-                                    if (target != null) {
-                                        moving = true
-                                        viewModel.select(target)
-                                    }
+                        }
+                        when {
+                            deleteHit -> Unit
+                            currentUi.tool == MarkupTool.ERASER && startMapped != null -> {
+                                viewModel.eraseAt(startMapped.first, startMapped.second)
+                            }
+                            handle != null && handle != MarkupHandle.BODY && handle != MarkupHandle.DELETE -> {
+                                resizing = handle
+                            }
+                            currentUi.tool == MarkupTool.PAN -> panning = true
+                            currentUi.tool == MarkupTool.DRAW -> Unit
+                            (currentUi.tool == MarkupTool.SELECT || currentUi.editingTextId != null) &&
+                                (handle == MarkupHandle.BODY || hit != null) -> {
+                                val target = hit ?: selected
+                                if (target != null) {
+                                    moving = true
+                                    viewModel.select(target)
                                 }
                             }
                         }
@@ -308,7 +379,7 @@ fun PhotoMarkupScreen(
                                     )
                                     if (delta > 8.0) dragged = true
                                     dragCurrent = change.position
-                                    val mapped = norm(change.position)
+                                    val mapped = norm(change.position) ?: unclampedNorm(change.position)
                                     val activeHandle = resizing
                                     if (panning) {
                                         panX += change.position.x - change.previousPosition.x
@@ -316,7 +387,7 @@ fun PhotoMarkupScreen(
                                     } else if (activeHandle != null && mapped != null) {
                                         viewModel.resizeSelectedHandle(activeHandle, mapped.first, mapped.second)
                                     } else if (moving && mapped != null) {
-                                        val previous = norm(change.previousPosition)
+                                        val previous = norm(change.previousPosition) ?: unclampedNorm(change.previousPosition)
                                         if (previous != null) {
                                             viewModel.moveSelected(mapped.first - previous.first, mapped.second - previous.second)
                                         }
@@ -338,9 +409,22 @@ fun PhotoMarkupScreen(
                             MarkupGestureEnd.COMMIT -> {
                                 val latest = uiState.value
                                 if (!dragged) {
-                                    val mapped = norm(down.position)
-                                    if (mapped != null && latest.tool != MarkupTool.ERASER) {
-                                        viewModel.tapAt(mapped.first, mapped.second)
+                                    val canvas = canvasSizeState.value
+                                    val deleted = viewModel.deleteIfHit(
+                                        down.position.x,
+                                        down.position.y,
+                                        canvas.width.coerceAtLeast(1).toFloat(),
+                                        canvas.height.coerceAtLeast(1).toFloat(),
+                                        zoomState.value,
+                                        panXState.value,
+                                        panYState.value,
+                                        28.dp.toPx(),
+                                    )
+                                    if (!deleted) {
+                                        val mapped = norm(down.position) ?: unclampedNorm(down.position)
+                                        if (mapped != null && latest.tool != MarkupTool.ERASER) {
+                                            viewModel.tapAt(mapped.first, mapped.second)
+                                        }
                                     }
                                 } else if (!moving && resizing == null && !panning &&
                                     (latest.tool == MarkupTool.DRAW || latest.tool == MarkupTool.SHAPES)
@@ -410,7 +494,7 @@ fun PhotoMarkupScreen(
                         rect.width,
                         rect.height,
                         ui.annotations,
-                        ui.selectedId,
+                        if (ui.tool == MarkupTool.SELECT || ui.editingTextId != null) ui.selectedId else null,
                     )
                     canvas.nativeCanvas.restore()
                 }
@@ -470,7 +554,9 @@ fun PhotoMarkupScreen(
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                 )
             }
-            if (ui.optionsOpen && ui.tool != null && ui.tool != MarkupTool.PAN) {
+            if (ui.optionsOpen && ui.tool != null && ui.tool != MarkupTool.PAN &&
+                (ui.tool != MarkupTool.SELECT || ui.selectedId != null)
+            ) {
                 ToolOptions(
                     ui = ui,
                     modifier = Modifier.align(Alignment.BottomCenter),
@@ -487,7 +573,6 @@ fun PhotoMarkupScreen(
                     onEditText = viewModel::startEditingSelected,
                     onDecrease = viewModel::decreaseScale,
                     onIncrease = viewModel::increaseScale,
-                    onDelete = viewModel::deleteSelected,
                 )
             }
         }
@@ -498,26 +583,41 @@ fun PhotoMarkupScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(JobsiteColors.Card)
-                .padding(horizontal = 8.dp, vertical = 10.dp),
+                .padding(horizontal = 2.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            ToolBarItem("Select", ui.tool == MarkupTool.SELECT, { viewModel.toggleTool(MarkupTool.SELECT) }) {
+                Canvas(Modifier.size(20.dp)) {
+                    val path = Path().apply {
+                        moveTo(size.width * 0.22f, size.height * 0.12f)
+                        lineTo(size.width * 0.22f, size.height * 0.82f)
+                        lineTo(size.width * 0.40f, size.height * 0.64f)
+                        lineTo(size.width * 0.58f, size.height * 0.92f)
+                        lineTo(size.width * 0.70f, size.height * 0.84f)
+                        lineTo(size.width * 0.50f, size.height * 0.56f)
+                        lineTo(size.width * 0.78f, size.height * 0.56f)
+                        close()
+                    }
+                    drawPath(path, color = it)
+                }
+            }
             ToolBarItem("Pan", ui.tool == MarkupTool.PAN, { viewModel.toggleTool(MarkupTool.PAN) }) {
-                Icon(Icons.Default.PanTool, contentDescription = "Pan", tint = it)
+                Icon(Icons.Default.PanTool, contentDescription = "Pan", tint = it, modifier = Modifier.size(20.dp))
             }
             ToolBarItem("Draw", ui.tool == MarkupTool.DRAW, { viewModel.toggleTool(MarkupTool.DRAW) }) {
-                Icon(Icons.Default.Create, contentDescription = "Draw", tint = it)
+                Icon(Icons.Default.Create, contentDescription = "Draw", tint = it, modifier = Modifier.size(20.dp))
             }
             ToolBarItem("Shapes", ui.tool == MarkupTool.SHAPES, { viewModel.toggleTool(MarkupTool.SHAPES) }) {
-                Canvas(Modifier.size(22.dp)) {
+                Canvas(Modifier.size(20.dp)) {
                     drawCircle(color = it, style = Stroke(width = 2.4.dp.toPx()))
                 }
             }
             ToolBarItem("Text", ui.tool == MarkupTool.TEXT, { viewModel.toggleTool(MarkupTool.TEXT) }) {
-                Icon(Icons.Default.TextFields, contentDescription = "Text", tint = it)
+                Icon(Icons.Default.TextFields, contentDescription = "Text", tint = it, modifier = Modifier.size(20.dp))
             }
             ToolBarItem("Eraser", ui.tool == MarkupTool.ERASER, { viewModel.toggleTool(MarkupTool.ERASER) }) {
-                Canvas(Modifier.size(22.dp)) {
+                Canvas(Modifier.size(20.dp)) {
                     val path = Path().apply {
                         moveTo(size.width * 0.18f, size.height * 0.62f)
                         lineTo(size.width * 0.48f, size.height * 0.22f)
@@ -569,9 +669,9 @@ private fun EditingTextBox(
         imageWidth = imageWidth,
         imageHeight = imageHeight,
     )
-    val bounds = MarkupText.boundsNorm(annotation, imageWidth, imageHeight)
-    val topLeftCanvas = MarkupFit.toCanvas(bounds[0], bounds[1], rect)
-    val bottomRightCanvas = MarkupFit.toCanvas(bounds[2], bounds[3], rect)
+    val bounds = MarkupText.boundsPx(annotation, rect.width, rect.height)
+    val topLeftCanvas = (rect.left + bounds.left) to (rect.top + bounds.top)
+    val bottomRightCanvas = (rect.left + bounds.right) to (rect.top + bounds.bottom)
     val topLeft = MarkupFit.applyViewport(
         topLeftCanvas.first,
         topLeftCanvas.second,
@@ -591,8 +691,9 @@ private fun EditingTextBox(
         panY,
     )
     val density = LocalDensity.current
-    val widthDp = with(density) { (bottomRight.first - topLeft.first).coerceAtLeast(48f).toDp() }
-    val heightDp = with(density) { (bottomRight.second - topLeft.second).coerceAtLeast(36f).toDp() }
+    val handleInset = with(density) { 16.dp.toPx() }
+    val widthDp = with(density) { (bottomRight.first - topLeft.first - handleInset * 2f).coerceAtLeast(48f).toDp() }
+    val heightDp = with(density) { (bottomRight.second - topLeft.second - handleInset * 2f).coerceAtLeast(36f).toDp() }
     BasicTextField(
         value = draft,
         onValueChange = onDraft,
@@ -610,7 +711,7 @@ private fun EditingTextBox(
         ),
         cursorBrush = SolidColor(JobsiteColors.SafetyOrange),
         modifier = Modifier
-            .offset { IntOffset(topLeft.first.roundToInt(), topLeft.second.roundToInt()) }
+            .offset { IntOffset((topLeft.first + handleInset).roundToInt(), (topLeft.second + handleInset).roundToInt()) }
             .size(widthDp, heightDp)
             .background(Color(annotation.backgroundColor).copy(alpha = 0.35f), RoundedCornerShape(6.dp))
             .padding(6.dp)
@@ -628,7 +729,7 @@ private fun EditingTextBox(
 }
 
 @Composable
-private fun ToolBarItem(
+private fun RowScope.ToolBarItem(
     label: String,
     selected: Boolean,
     onClick: () -> Unit,
@@ -638,12 +739,19 @@ private fun ToolBarItem(
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
+            .weight(1f)
             .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 4.dp),
+            .padding(horizontal = 1.dp, vertical = 2.dp),
     ) {
         icon(tint)
-        Spacer(Modifier.height(4.dp))
-        Text(label, color = tint, fontSize = 12.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
+        Spacer(Modifier.height(2.dp))
+        Text(
+            label,
+            color = tint,
+            fontSize = 11.sp,
+            maxLines = 1,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+        )
     }
 }
 
@@ -665,7 +773,6 @@ private fun ToolOptions(
     onEditText: () -> Unit,
     onDecrease: () -> Unit,
     onIncrease: () -> Unit,
-    onDelete: () -> Unit,
 ) {
     val selected = ui.annotations.firstOrNull { it.id == ui.selectedId }
     Column(
@@ -704,58 +811,10 @@ private fun ToolOptions(
                 ThicknessSlider(ui.strokeWidth, onStroke)
             }
             MarkupTool.TEXT -> {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    MarkupFonts.all.forEach { (label, font) ->
-                        StyledChip(
-                            selected = ui.textFont == font,
-                            onClick = { onFont(font) },
-                            label = label,
-                            fontFamily = when (font) {
-                                MarkupFonts.SERIF -> FontFamily.Serif
-                                MarkupFonts.MONO -> FontFamily.Monospace
-                                else -> FontFamily.SansSerif
-                            },
-                        )
-                    }
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Size", color = JobsiteColors.Muted, modifier = Modifier.width(48.dp))
-                    Slider(
-                        value = ui.textScale,
-                        onValueChange = onTextScale,
-                        valueRange = 0.7f..2.8f,
-                        modifier = Modifier.weight(1f),
-                        colors = SliderDefaults.colors(
-                            thumbColor = JobsiteColors.SafetyOrange,
-                            activeTrackColor = JobsiteColors.SafetyOrange,
-                        ),
-                    )
-                    Text(
-                        "${MarkupText.sizePt(ui.textScale)} pt",
-                        color = JobsiteColors.OnCanvas,
-                        modifier = Modifier.width(52.dp),
-                    )
-                }
-                ColorRow(ui.color, onColor)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    StyledChip(selected = ui.textBold, onClick = onBold, label = "Bold", fontWeight = FontWeight.Bold)
-                    StyledChip(selected = ui.textItalic, onClick = onItalic, label = "Italic", fontStyle = FontStyle.Italic)
-                    StyledChip(
-                        selected = ui.textUnderline,
-                        onClick = onUnderline,
-                        label = "Underline",
-                        textDecoration = TextDecoration.Underline,
-                    )
-                }
-                Text("Background", color = JobsiteColors.Muted)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    MarkupBackgrounds.all.forEach { (_, color) ->
-                        BackgroundSwatch(color, ui.textBackground == color) { onBackground(color) }
-                    }
-                }
-                if (selected is MarkupAnnotation.TextCallout) {
-                    TextButton(onClick = onEditText) { Text("Edit text", color = JobsiteColors.SafetyOrange) }
-                }
+                TextStyleOptions(ui, selected, onFont, onTextScale, onColor, onBold, onItalic, onUnderline, onBackground, onEditText)
+            }
+            MarkupTool.SELECT -> if (selected is MarkupAnnotation.TextCallout) {
+                TextStyleOptions(ui, selected, onFont, onTextScale, onColor, onBold, onItalic, onUnderline, onBackground, onEditText)
             }
             MarkupTool.ERASER -> {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -774,18 +833,82 @@ private fun ToolOptions(
             }
             MarkupTool.PAN, null -> Unit
         }
-        if (selected != null && ui.tool != MarkupTool.ERASER && ui.tool != MarkupTool.TEXT) {
+        if (selected != null && ui.tool == MarkupTool.SELECT && selected !is MarkupAnnotation.TextCallout) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = onDecrease) { Text("−", color = JobsiteColors.OnCanvas) }
                 TextButton(onClick = onIncrease) { Text("+", color = JobsiteColors.OnCanvas) }
-                Spacer(Modifier.weight(1f))
-                TextButton(onClick = onDelete) { Text("Delete", color = JobsiteColors.Open) }
             }
-            if (selected !is MarkupAnnotation.TextCallout) {
-                ColorRow(selected.color, onColor)
-                ThicknessSlider(PhotoMarkup.strokeOf(selected), onStroke)
-            }
+            ColorRow(selected.color, onColor)
+            ThicknessSlider(PhotoMarkup.strokeOf(selected), onStroke)
         }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TextStyleOptions(
+    ui: PhotoMarkupUi,
+    selected: MarkupAnnotation?,
+    onFont: (String) -> Unit,
+    onTextScale: (Float) -> Unit,
+    onColor: (Int) -> Unit,
+    onBold: () -> Unit,
+    onItalic: () -> Unit,
+    onUnderline: () -> Unit,
+    onBackground: (Int) -> Unit,
+    onEditText: () -> Unit,
+) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        MarkupFonts.all.forEach { (label, font) ->
+            StyledChip(
+                selected = ui.textFont == font,
+                onClick = { onFont(font) },
+                label = label,
+                fontFamily = when (font) {
+                    MarkupFonts.SERIF -> FontFamily.Serif
+                    MarkupFonts.MONO -> FontFamily.Monospace
+                    else -> FontFamily.SansSerif
+                },
+            )
+        }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Size", color = JobsiteColors.Muted, modifier = Modifier.width(48.dp))
+        Slider(
+            value = ui.textScale,
+            onValueChange = onTextScale,
+            valueRange = 0.7f..2.8f,
+            modifier = Modifier.weight(1f),
+            colors = SliderDefaults.colors(
+                thumbColor = JobsiteColors.SafetyOrange,
+                activeTrackColor = JobsiteColors.SafetyOrange,
+            ),
+        )
+        Text(
+            "${MarkupText.sizePt(ui.textScale)} pt",
+            color = JobsiteColors.OnCanvas,
+            modifier = Modifier.width(52.dp),
+        )
+    }
+    ColorRow(ui.color, onColor)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        StyledChip(selected = ui.textBold, onClick = onBold, label = "Bold", fontWeight = FontWeight.Bold)
+        StyledChip(selected = ui.textItalic, onClick = onItalic, label = "Italic", fontStyle = FontStyle.Italic)
+        StyledChip(
+            selected = ui.textUnderline,
+            onClick = onUnderline,
+            label = "Underline",
+            textDecoration = TextDecoration.Underline,
+        )
+    }
+    Text("Background", color = JobsiteColors.Muted)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        MarkupBackgrounds.all.forEach { (_, color) ->
+            BackgroundSwatch(color, ui.textBackground == color) { onBackground(color) }
+        }
+    }
+    if (selected is MarkupAnnotation.TextCallout) {
+        TextButton(onClick = onEditText) { Text("Edit text", color = JobsiteColors.SafetyOrange) }
     }
 }
 

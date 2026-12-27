@@ -11,8 +11,10 @@ import com.fieldpunch.app.data.markup.MarkupAnnotation
 import com.fieldpunch.app.data.markup.MarkupBackgrounds
 import com.fieldpunch.app.data.markup.MarkupColors
 import com.fieldpunch.app.data.markup.MarkupAction
+import com.fieldpunch.app.data.markup.MarkupDeleteHit
 import com.fieldpunch.app.data.markup.MarkupEditor
 import com.fieldpunch.app.data.markup.MarkupEraser
+import com.fieldpunch.app.data.markup.MarkupFit
 import com.fieldpunch.app.data.markup.MarkupFonts
 import com.fieldpunch.app.data.markup.MarkupHandle
 import com.fieldpunch.app.data.markup.MarkupHistory
@@ -88,10 +90,16 @@ class PhotoMarkupViewModel(
     fun toggleTool(tool: MarkupTool) {
         _ui.update { state ->
             val (nextTool, optionsOpen) = MarkupTools.toggle(state.tool, state.optionsOpen, tool)
+            val leavingSelect = state.tool == MarkupTool.SELECT && nextTool != MarkupTool.SELECT
             state.copy(
                 tool = nextTool,
                 optionsOpen = optionsOpen,
-                editingTextId = if (nextTool == MarkupTool.ERASER || nextTool == MarkupTool.PAN) null else state.editingTextId,
+                selectedId = if (nextTool == MarkupTool.SELECT) state.selectedId else null,
+                editingTextId = if (leavingSelect || nextTool != MarkupTool.SELECT && nextTool != MarkupTool.TEXT) {
+                    null
+                } else {
+                    state.editingTextId
+                },
             )
         }
     }
@@ -194,7 +202,7 @@ class PhotoMarkupViewModel(
     fun addAnnotation(annotation: MarkupAnnotation) {
         val next = _ui.value.annotations + annotation
         history.commit(next)
-        publish(next, selectedId = annotation.id)
+        publish(next, selectedId = if (_ui.value.tool == MarkupTool.SELECT) annotation.id else null)
     }
 
     fun tapAt(x: Float, y: Float) {
@@ -202,22 +210,92 @@ class PhotoMarkupViewModel(
         val imageWidth = state.image?.width?.toFloat() ?: 1000f
         val imageHeight = state.image?.height?.toFloat() ?: 1000f
         val selected = state.annotations.firstOrNull { it.id == state.selectedId }
-        val handle = selected?.let {
-            MarkupEditor.handleAt(it, x, y, imageWidth = imageWidth, imageHeight = imageHeight)
+        val canSelect = state.tool == MarkupTool.SELECT || state.editingTextId != null
+        val handle = if (canSelect) {
+            selected?.let {
+                MarkupEditor.handleAt(it, x, y, imageWidth = imageWidth, imageHeight = imageHeight)
+            }
+        } else {
+            null
         }
         val hit = MarkupEditor.hitTest(state.annotations, x, y, imageWidth = imageWidth, imageHeight = imageHeight)
-        when (MarkupInteraction.action(state.tool, hit?.id, state.selectedId, handle, dragged = false)) {
+        when (
+            MarkupInteraction.action(
+                state.tool,
+                hit?.id,
+                state.selectedId,
+                handle,
+                dragged = false,
+                editingText = state.editingTextId != null,
+            )
+        ) {
             MarkupAction.ERASE -> eraseAt(x, y)
             MarkupAction.DELETE -> deleteSelected()
             MarkupAction.SELECT -> select(hit ?: selected)
             MarkupAction.EDIT_TEXT -> {
                 val text = (hit as? MarkupAnnotation.TextCallout) ?: (selected as? MarkupAnnotation.TextCallout)
-                if (text != null) startEditing(text)
+                if (text != null) startEditing(text) else select(hit ?: selected)
             }
             MarkupAction.PLACE_TEXT -> placeText(x, y)
             MarkupAction.DESELECT -> deselect()
             else -> Unit
         }
+    }
+
+    fun deleteIfHit(screenX: Float, screenY: Float, canvasWidth: Float, canvasHeight: Float, zoom: Float, panX: Float, panY: Float, touchRadiusPx: Float): Boolean {
+        val state = _ui.value
+        if (state.tool != MarkupTool.SELECT && state.editingTextId == null) return false
+        val selected = state.annotations.firstOrNull { it.id == state.selectedId } ?: return false
+        val imageWidth = state.image?.width?.toFloat() ?: 1000f
+        val imageHeight = state.image?.height?.toFloat() ?: 1000f
+        if (!MarkupDeleteHit.hitsScreen(
+                selected,
+                screenX,
+                screenY,
+                canvasWidth,
+                canvasHeight,
+                imageWidth,
+                imageHeight,
+                zoom,
+                panX,
+                panY,
+                touchRadiusPx,
+            )
+        ) {
+            return false
+        }
+        val rect = MarkupFit.fitCenter(canvasWidth, canvasHeight, imageWidth, imageHeight)
+        val mapped = MarkupFit.toNormalizedThroughViewportUnclamped(
+            screenX,
+            screenY,
+            rect,
+            canvasWidth,
+            canvasHeight,
+            zoom,
+            panX,
+            panY,
+        )
+        val handle = mapped?.let {
+            MarkupEditor.handleAt(selected, it.first, it.second, imageWidth = imageWidth, imageHeight = imageHeight)
+        }
+        if (MarkupDeleteHit.nearerHandle(
+                selected,
+                handle,
+                screenX,
+                screenY,
+                canvasWidth,
+                canvasHeight,
+                imageWidth,
+                imageHeight,
+                zoom,
+                panX,
+                panY,
+            )
+        ) {
+            return false
+        }
+        deleteSelected()
+        return true
     }
 
     fun eraseAt(x: Float, y: Float) {

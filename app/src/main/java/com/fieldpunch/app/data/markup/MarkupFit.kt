@@ -87,4 +87,19 @@ object MarkupFit {
         val unzoomed = invertViewport(x, y, canvasWidth, canvasHeight, zoom, panX, panY)
         return toNormalized(unzoomed.first, unzoomed.second, rect)
     }
+
+    fun toNormalizedThroughViewportUnclamped(
+        x: Float,
+        y: Float,
+        rect: FittedImageRect,
+        canvasWidth: Float,
+        canvasHeight: Float,
+        zoom: Float,
+        panX: Float,
+        panY: Float,
+    ): Pair<Float, Float>? {
+        if (rect.width <= 0f || rect.height <= 0f) return null
+        val unzoomed = invertViewport(x, y, canvasWidth, canvasHeight, zoom, panX, panY)
+        return ((unzoomed.first - rect.left) / rect.width) to ((unzoomed.second - rect.top) / rect.height)
+    }
 }

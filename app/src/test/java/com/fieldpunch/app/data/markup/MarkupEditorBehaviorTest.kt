@@ -124,22 +124,29 @@ class MarkupEditorBehaviorTest {
     }
 
     @Test
-    fun selectionWorksWithoutAMoveToolAndPanIsFirst() {
-        assertThat(MarkupTool.entries.map { it.name }).containsExactly("PAN", "DRAW", "SHAPES", "TEXT", "ERASER").inOrder()
+    fun selectionWorksOnlyInSelectTool() {
+        assertThat(MarkupTool.entries.map { it.name }).containsExactly("SELECT", "PAN", "DRAW", "SHAPES", "TEXT", "ERASER").inOrder()
         assertThat(MarkupTools.toggle(MarkupTool.DRAW, true, MarkupTool.DRAW)).isEqualTo(MarkupTool.DRAW to false)
         assertThat(MarkupTools.toggle(MarkupTool.DRAW, false, MarkupTool.DRAW)).isEqualTo(MarkupTool.DRAW to true)
 
-        assertThat(MarkupInteraction.action(null, "a", null, null, dragged = false)).isEqualTo(MarkupAction.SELECT)
-        assertThat(MarkupInteraction.action(null, null, "a", null, dragged = false)).isEqualTo(MarkupAction.DESELECT)
+        assertThat(MarkupInteraction.action(null, "a", null, null, dragged = false)).isEqualTo(MarkupAction.NONE)
+        assertThat(MarkupInteraction.action(MarkupTool.SELECT, "a", null, null, dragged = false)).isEqualTo(MarkupAction.SELECT)
+        assertThat(MarkupInteraction.action(MarkupTool.SELECT, null, "a", null, dragged = false)).isEqualTo(MarkupAction.DESELECT)
+        assertThat(MarkupInteraction.action(MarkupTool.SELECT, "a", "a", MarkupHandle.BODY, dragged = true)).isEqualTo(MarkupAction.MOVE)
         assertThat(MarkupInteraction.action(MarkupTool.DRAW, "a", null, null, dragged = true)).isEqualTo(MarkupAction.DRAW)
-        assertThat(MarkupInteraction.action(MarkupTool.DRAW, "a", null, null, dragged = false)).isEqualTo(MarkupAction.SELECT)
-        assertThat(MarkupInteraction.action(MarkupTool.SHAPES, "a", "a", MarkupHandle.BODY, dragged = true)).isEqualTo(MarkupAction.MOVE)
+        assertThat(MarkupInteraction.action(MarkupTool.DRAW, "a", null, null, dragged = false)).isEqualTo(MarkupAction.NONE)
+        assertThat(MarkupInteraction.action(MarkupTool.SHAPES, "a", "a", MarkupHandle.BODY, dragged = true)).isEqualTo(MarkupAction.PLACE_SHAPE)
         assertThat(MarkupInteraction.action(MarkupTool.SHAPES, null, null, null, dragged = true)).isEqualTo(MarkupAction.PLACE_SHAPE)
-        assertThat(MarkupInteraction.action(MarkupTool.TEXT, "t", "t", MarkupHandle.BODY, dragged = false)).isEqualTo(MarkupAction.EDIT_TEXT)
+        assertThat(MarkupInteraction.action(MarkupTool.TEXT, "t", "t", MarkupHandle.BODY, dragged = false)).isEqualTo(MarkupAction.PLACE_TEXT)
+        assertThat(MarkupInteraction.action(MarkupTool.SELECT, "t", "t", MarkupHandle.BODY, dragged = false)).isEqualTo(MarkupAction.EDIT_TEXT)
+        assertThat(MarkupInteraction.action(MarkupTool.TEXT, "t", "t", MarkupHandle.BODY, dragged = false, editingText = true)).isEqualTo(MarkupAction.EDIT_TEXT)
+        assertThat(MarkupInteraction.action(MarkupTool.SELECT, "a", "a", MarkupHandle.BOTTOM_RIGHT, dragged = true)).isEqualTo(MarkupAction.RESIZE)
+        assertThat(MarkupInteraction.action(MarkupTool.SHAPES, "a", "a", MarkupHandle.DELETE, dragged = false)).isEqualTo(MarkupAction.NONE)
         assertThat(MarkupInteraction.action(MarkupTool.ERASER, "a", "a", null, dragged = true)).isEqualTo(MarkupAction.ERASE)
         assertThat(MarkupInteraction.action(MarkupTool.PAN, "a", null, null, dragged = true)).isEqualTo(MarkupAction.PAN)
-        assertThat(MarkupInteraction.action(MarkupTool.PAN, "a", null, null, dragged = false)).isEqualTo(MarkupAction.SELECT)
-        assertThat(MarkupInteraction.action(null, "a", "a", MarkupHandle.DELETE, dragged = false)).isEqualTo(MarkupAction.DELETE)
+        assertThat(MarkupInteraction.action(MarkupTool.PAN, "a", null, null, dragged = false)).isEqualTo(MarkupAction.NONE)
+        assertThat(MarkupInteraction.action(MarkupTool.SELECT, "a", "a", MarkupHandle.DELETE, dragged = false)).isEqualTo(MarkupAction.DELETE)
+        assertThat(MarkupInteraction.action(MarkupTool.DRAW, "a", "a", MarkupHandle.DELETE, dragged = false)).isEqualTo(MarkupAction.NONE)
     }
 
     @Test
@@ -147,7 +154,9 @@ class MarkupEditorBehaviorTest {
         val rect = MarkupAnnotation.Rect(MarkupColors.yellow, 0.2f, 0.2f, 0.5f, 0.5f, id = "rect")
         assertThat(MarkupEditor.handleAt(rect, 0.5f, 0.5f)).isEqualTo(MarkupHandle.BOTTOM_RIGHT)
         assertThat(MarkupEditor.handleAt(rect, 0.2f, 0.2f)).isEqualTo(MarkupHandle.TOP_LEFT)
-        assertThat(MarkupEditor.handleAt(rect, 0.5f, 0.137f)).isEqualTo(MarkupHandle.DELETE)
+        assertThat(MarkupEditor.handleAt(rect, 0.5f, 0.2f)).isEqualTo(MarkupHandle.DELETE)
+        assertThat(MarkupDeleteHit.hitsImage(rect, 0.5f, 0.2f, 1000f, 1000f)).isTrue()
+        assertThat(MarkupDeleteHit.hitsImage(rect, 0.35f, 0.35f, 1000f, 1000f)).isFalse()
 
         val resized = MarkupEditor.resizeHandle(rect, MarkupHandle.BOTTOM_RIGHT, 0.8f, 0.7f) as MarkupAnnotation.Rect
         assertThat(resized.right).isWithin(0.0001f).of(0.8f)
@@ -159,6 +168,95 @@ class MarkupEditorBehaviorTest {
         val movedEnd = MarkupEditor.resizeHandle(arrow, MarkupHandle.END, 0.9f, 0.3f) as MarkupAnnotation.Arrow
         assertThat(movedEnd.endX).isWithin(0.0001f).of(0.9f)
         assertThat(movedEnd.startX).isWithin(0.0001f).of(0.1f)
+    }
+
+    @Test
+    fun deleteHitTargetStaysOnTheTopRightCornerAtZoomAndNearPhotoEdges() {
+        val edge = MarkupAnnotation.Rect(MarkupColors.yellow, 0.72f, 0.0f, 0.98f, 0.22f, id = "edge")
+        val imageWidth = 1000f
+        val imageHeight = 800f
+        val canvasWidth = 400f
+        val canvasHeight = 700f
+        val rect = MarkupFit.fitCenter(canvasWidth, canvasHeight, imageWidth, imageHeight)
+        val box = PhotoMarkup.selectionRect(edge, imageWidth, imageHeight)
+        assertThat(box.top).isWithin(0.01f).of(0f)
+        assertThat(MarkupEditor.handleAt(edge, 0.98f, 0.0f, imageWidth = imageWidth, imageHeight = imageHeight))
+            .isEqualTo(MarkupHandle.DELETE)
+
+        fun screenOf(zoom: Float, panX: Float, panY: Float): Pair<Float, Float> {
+            val canvasPoint = MarkupFit.toCanvas(box.right / imageWidth, box.top / imageHeight, rect)
+            return MarkupFit.applyViewport(canvasPoint.first, canvasPoint.second, canvasWidth, canvasHeight, zoom, panX, panY)
+        }
+
+        val atRest = screenOf(1f, 0f, 0f)
+        assertThat(
+            MarkupDeleteHit.hitsScreen(edge, atRest.first, atRest.second, canvasWidth, canvasHeight, imageWidth, imageHeight, 1f, 0f, 0f, 28f),
+        ).isTrue()
+        assertThat(
+            MarkupDeleteHit.hitsScreen(edge, atRest.first - 80f, atRest.second + 80f, canvasWidth, canvasHeight, imageWidth, imageHeight, 1f, 0f, 0f, 28f),
+        ).isFalse()
+
+        val zoomed = screenOf(2.5f, 30f, -18f)
+        assertThat(
+            MarkupDeleteHit.hitsScreen(edge, zoomed.first, zoomed.second, canvasWidth, canvasHeight, imageWidth, imageHeight, 2.5f, 30f, -18f, 28f),
+        ).isTrue()
+        assertThat(
+            MarkupDeleteHit.hitsScreen(edge, zoomed.first + 12f, zoomed.second - 10f, canvasWidth, canvasHeight, imageWidth, imageHeight, 2.5f, 30f, -18f, 28f),
+        ).isTrue()
+
+        val outsidePhoto = MarkupFit.toNormalizedThroughViewport(atRest.first, atRest.second - 6f, rect, canvasWidth, canvasHeight, 1f, 0f, 0f)
+        assertThat(outsidePhoto).isNull()
+        assertThat(
+            MarkupDeleteHit.hitsScreen(edge, atRest.first, atRest.second - 6f, canvasWidth, canvasHeight, imageWidth, imageHeight, 1f, 0f, 0f, 28f),
+        ).isTrue()
+        assertThat(MarkupEditor.handleAt(edge, 0.98f, 0.22f, imageWidth = imageWidth, imageHeight = imageHeight))
+            .isEqualTo(MarkupHandle.BOTTOM_RIGHT)
+
+        val bottomRight = MarkupFit.applyViewport(
+            MarkupFit.toCanvas(0.98f, 0.22f, rect).first,
+            MarkupFit.toCanvas(0.98f, 0.22f, rect).second,
+            canvasWidth,
+            canvasHeight,
+            1f,
+            0f,
+            0f,
+        )
+        assertThat(
+            MarkupDeleteHit.nearerHandle(
+                edge,
+                MarkupHandle.BOTTOM_RIGHT,
+                bottomRight.first,
+                bottomRight.second,
+                canvasWidth,
+                canvasHeight,
+                imageWidth,
+                imageHeight,
+                1f,
+                0f,
+                0f,
+            ),
+        ).isTrue()
+
+        val note = MarkupAnnotation.TextCallout(MarkupColors.white, 0.62f, 0.0f, "Edge note", id = "note")
+        val drawn = PhotoMarkup.selectionRect(note, rect.width, rect.height)
+        val noteCenter = MarkupDeleteHit.centerScreen(note, canvasWidth, canvasHeight, imageWidth, imageHeight, 1.8f, 12f, -8f)
+        val drawnCorner = MarkupFit.applyViewport(rect.left + drawn.right, rect.top + drawn.top, canvasWidth, canvasHeight, 1.8f, 12f, -8f)
+        assertThat(noteCenter.first).isWithin(0.01f).of(drawnCorner.first)
+        assertThat(noteCenter.second).isWithin(0.01f).of(drawnCorner.second)
+        assertThat(
+            MarkupDeleteHit.hitsScreen(note, drawnCorner.first, drawnCorner.second, canvasWidth, canvasHeight, imageWidth, imageHeight, 1.8f, 12f, -8f, 28f),
+        ).isTrue()
+        val unclamped = MarkupFit.toNormalizedThroughViewportUnclamped(
+            drawnCorner.first,
+            drawnCorner.second - 4f,
+            rect,
+            canvasWidth,
+            canvasHeight,
+            1.8f,
+            12f,
+            -8f,
+        )
+        assertThat(unclamped).isNotNull()
     }
 
     @Test
