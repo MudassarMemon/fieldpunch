@@ -14,9 +14,11 @@ import com.fieldpunch.app.export.ExportArtifact
 import com.fieldpunch.app.export.ExportKind
 import com.fieldpunch.app.export.ExportService
 import com.fieldpunch.app.export.pdf.PdfExportOptions
+import com.fieldpunch.app.ui.ProjectLocations
 import com.fieldpunch.app.ui.PunchGroupBy
 import com.fieldpunch.app.ui.PunchListGroup
 import com.fieldpunch.app.ui.PunchListGrouping
+import com.fieldpunch.app.ui.PunchListSelection
 import com.fieldpunch.app.ui.PunchTitles
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -45,6 +47,9 @@ data class ProjectDetailUi(
     val photos: List<PhotoEntity> = emptyList(),
     val counts: StatusCounts = StatusCounts(),
     val trades: List<String> = emptyList(),
+    val projectTrades: List<String> = emptyList(),
+    val projectSubs: List<String> = emptyList(),
+    val projectLocations: List<String> = emptyList(),
     val filters: ItemFilters = ItemFilters(),
     val exporting: Boolean = false,
     val exportError: String? = null,
@@ -53,7 +58,11 @@ data class ProjectDetailUi(
     val activeItemCount: Int = 0,
     val undoItemId: Long? = null,
     val undoItemNumber: Int? = null,
-)
+    val selectionMode: Boolean = false,
+    val selectedIds: Set<Long> = emptySet(),
+) {
+    val selectedCount: Int get() = selectedIds.size
+}
 
 class ProjectDetailViewModel(
     private val repository: FieldPunchRepository,
@@ -65,6 +74,8 @@ class ProjectDetailViewModel(
     private val exporting = MutableStateFlow(false)
     private val exportError = MutableStateFlow<String?>(null)
     private val lastExport = MutableStateFlow<ExportArtifact?>(null)
+    private val selectionMode = MutableStateFlow(false)
+    private val selectedIds = MutableStateFlow<Set<Long>>(emptySet())
 
     val ui: StateFlow<ProjectDetailUi> = combine(
         combine(
@@ -72,23 +83,30 @@ class ProjectDetailViewModel(
             repository.observeAllItems(projectId),
             repository.observeProjectPhotos(projectId),
             filters,
-        ) { project, items, photos, filterState ->
-            Quad(project, items, photos, filterState)
+            combine(selectionMode, selectedIds) { mode, ids -> mode to ids },
+        ) { project, items, photos, filterState, selection ->
+            Quint(project, items, photos, filterState, selection.first, selection.second)
         },
-        exporting,
-        exportError,
-        lastExport,
-    ) { quad, isExporting, error, artifact ->
-        val activeItems = quad.items.filter { it.deletedAt == null }
-        val source = if (quad.filters.showDeleted) quad.items else activeItems
+        combine(
+            exporting,
+            exportError,
+            lastExport,
+            repository.observeProjectTrades(projectId),
+            repository.observeProjectSubcontractors(projectId),
+        ) { isExporting, error, artifact, trades, subs ->
+            ExportAndLists(isExporting, error, artifact, trades.map { it.name }, subs.map { it.name })
+        },
+    ) { quint, extras ->
+        val activeItems = quint.items.filter { it.deletedAt == null }
+        val source = if (quint.filters.showDeleted) quint.items else activeItems
         val filtered = source.filter { item ->
-            val deletedVisible = item.deletedAt == null || quad.filters.showDeleted
-            val statusOk = item.deletedAt != null || quad.filters.status == null || PunchStatus.fromStorage(item.status) == quad.filters.status
-            val tradeOk = quad.filters.trade == null ||
-                item.trade.split(",").map { it.trim() }.any { it == quad.filters.trade } ||
-                item.trade == quad.filters.trade
-            val priorityOk = quad.filters.priority == null || item.priority == quad.filters.priority.name
-            val q = quad.filters.query.trim()
+            val deletedVisible = item.deletedAt == null || quint.filters.showDeleted
+            val statusOk = item.deletedAt != null || quint.filters.status == null || PunchStatus.fromStorage(item.status) == quint.filters.status
+            val tradeOk = quint.filters.trade == null ||
+                item.trade.split(",").map { it.trim() }.any { it == quint.filters.trade } ||
+                item.trade == quint.filters.trade
+            val priorityOk = quint.filters.priority == null || item.priority == quint.filters.priority.name
+            val q = quint.filters.query.trim()
             val queryOk = q.isEmpty() || listOf(
                 PunchTitles.display(item.title),
                 item.location,
@@ -98,22 +116,28 @@ class ProjectDetailViewModel(
             ).any { it.contains(q, ignoreCase = true) }
             deletedVisible && statusOk && tradeOk && priorityOk && queryOk
         }.sortedBy { it.itemNumber }
+        val selected = if (quint.selectionMode) PunchListSelection.prune(quint.selectedIds, filtered) else emptySet()
         ProjectDetailUi(
-            project = quad.project,
+            project = quint.project,
             items = filtered,
-            groups = PunchListGrouping.group(filtered, quad.filters.groupBy),
-            photos = quad.photos,
+            groups = PunchListGrouping.group(filtered, quint.filters.groupBy),
+            photos = quint.photos,
             counts = FieldPunchRepository.countsFor(activeItems),
             trades = activeItems.flatMap { it.trade.split(",").map { trade -> trade.trim() } }
                 .filter { it.isNotBlank() }
                 .distinct()
                 .sorted(),
-            filters = quad.filters,
-            exporting = isExporting,
-            exportError = error,
-            lastExport = artifact,
-            deletedCount = quad.items.count { it.deletedAt != null },
+            projectTrades = extras.trades.ifEmpty { listOf("General") }.distinct().sorted(),
+            projectSubs = extras.subs.distinct().sorted(),
+            projectLocations = ProjectLocations.recent(activeItems),
+            filters = quint.filters,
+            exporting = extras.exporting,
+            exportError = extras.error,
+            lastExport = extras.artifact,
+            deletedCount = quint.items.count { it.deletedAt != null },
             activeItemCount = activeItems.size,
+            selectionMode = quint.selectionMode,
+            selectedIds = selected,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ProjectDetailUi())
 
@@ -154,13 +178,76 @@ class ProjectDetailViewModel(
         filters.value = filters.value.copy(showDeleted = showDeleted)
     }
 
+    fun enterSelection(item: PunchItemEntity) {
+        val next = PunchListSelection.enter(item)
+        if (next.isEmpty()) return
+        selectionMode.value = true
+        selectedIds.value = next
+    }
+
+    fun toggleSelection(item: PunchItemEntity) {
+        if (!selectionMode.value) return
+        selectedIds.value = PunchListSelection.toggle(selectedIds.value, item)
+    }
+
+    fun selectAllVisible() {
+        if (!selectionMode.value) return
+        selectedIds.value = PunchListSelection.selectVisible(ui.value.items)
+    }
+
+    fun exitSelection() {
+        selectionMode.value = false
+        selectedIds.value = emptySet()
+    }
+
     fun restoreItem(itemId: Long) {
         viewModelScope.launch { repository.restoreItem(itemId) }
     }
 
+    fun restoreItems(itemIds: List<Long>) {
+        viewModelScope.launch { repository.restoreItems(itemIds) }
+    }
+
     fun cycleStatus(itemId: Long) {
+        if (selectionMode.value) return
         viewModelScope.launch { repository.cycleItemStatus(itemId) }
     }
+
+    suspend fun deleteSelected(): List<PunchItemEntity> {
+        val ids = ui.value.selectedIds.toList()
+        if (ids.isEmpty()) return emptyList()
+        val deleted = repository.deleteItems(ids)
+        exitSelection()
+        return deleted
+    }
+
+    suspend fun setSelectedLocation(location: String) {
+        repository.updateItems(ui.value.selectedIds.toList()) { it.copy(location = location) }
+    }
+
+    suspend fun setSelectedPriority(priority: PunchPriority) {
+        repository.updateItems(ui.value.selectedIds.toList()) { it.copy(priority = priority.name) }
+    }
+
+    suspend fun setSelectedStatus(status: PunchStatus) {
+        repository.updateItems(ui.value.selectedIds.toList()) { it.copy(status = status.name) }
+    }
+
+    suspend fun setSelectedDueDate(dueDateEpochDay: Long?) {
+        repository.updateItems(ui.value.selectedIds.toList()) { it.copy(dueDateEpochDay = dueDateEpochDay) }
+    }
+
+    suspend fun setSelectedTrades(trades: List<String>) {
+        repository.updateItems(ui.value.selectedIds.toList(), trades = trades) { it }
+    }
+
+    suspend fun setSelectedSubcontractors(subcontractors: List<String>) {
+        repository.updateItems(ui.value.selectedIds.toList(), subcontractors = subcontractors) { it }
+    }
+
+    suspend fun addProjectTrade(name: String): String = repository.addProjectTrade(projectId, name)
+
+    suspend fun addProjectSubcontractor(name: String): String = repository.addProjectSubcontractor(projectId, name)
 
     fun export(kind: ExportKind, options: PdfExportOptions) {
         viewModelScope.launch {
@@ -191,10 +278,20 @@ class ProjectDetailViewModel(
         exportService.copyToUri(file, destination)
     }
 
-    private data class Quad(
+    private data class Quint(
         val project: ProjectEntity?,
         val items: List<PunchItemEntity>,
         val photos: List<PhotoEntity>,
         val filters: ItemFilters,
+        val selectionMode: Boolean,
+        val selectedIds: Set<Long>,
+    )
+
+    private data class ExportAndLists(
+        val exporting: Boolean,
+        val error: String?,
+        val artifact: ExportArtifact?,
+        val trades: List<String>,
+        val subs: List<String>,
     )
 }

@@ -444,6 +444,33 @@ class FieldPunchRepository(
         return deleted
     }
 
+    suspend fun updateItems(
+        itemIds: List<Long>,
+        trades: List<String>? = null,
+        subcontractors: List<String>? = null,
+        now: Long = System.currentTimeMillis(),
+        mutate: (PunchItemEntity) -> PunchItemEntity,
+    ) {
+        itemIds.distinct().forEach { itemId ->
+            val existing = items.getById(itemId) ?: return@forEach
+            if (existing.deletedAt != null) return@forEach
+            updateItem(
+                mutate(existing),
+                now = now,
+                trades = trades,
+                subcontractors = subcontractors,
+                recordAudit = true,
+            )
+        }
+    }
+
+    suspend fun deleteItems(itemIds: List<Long>, now: Long = System.currentTimeMillis()): List<PunchItemEntity> =
+        itemIds.distinct().mapNotNull { deleteItem(it, now) }.filter { it.deletedAt != null }
+
+    suspend fun restoreItems(itemIds: List<Long>, now: Long = System.currentTimeMillis()) {
+        itemIds.distinct().forEach { restoreItem(it, now) }
+    }
+
     suspend fun restoreItem(itemId: Long, now: Long = System.currentTimeMillis()): PunchItemEntity? {
         val item = items.getById(itemId) ?: return null
         if (item.deletedAt == null) return item

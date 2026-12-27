@@ -1,10 +1,15 @@
 package com.fieldpunch.app.ui.screens
 
 import android.content.Intent
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,10 +33,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.IosShare
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Card
@@ -79,12 +88,15 @@ import com.fieldpunch.app.ui.Formatters
 import com.fieldpunch.app.ui.JobsiteCardShape
 import com.fieldpunch.app.ui.JobsiteFab
 import com.fieldpunch.app.ui.JobsiteFilterChip
+import com.fieldpunch.app.ui.JobsiteOutlinedButton
 import com.fieldpunch.app.ui.JobsiteOutlinedIconButton
 import com.fieldpunch.app.ui.JobsiteOutlinedTextField
 import com.fieldpunch.app.ui.JobsiteScaffold
 import com.fieldpunch.app.ui.JobsiteStatusPill
 import com.fieldpunch.app.ui.JobsiteThumbShape
 import com.fieldpunch.app.ui.JobsiteTopAppBar
+import com.fieldpunch.app.ui.LocationRoomField
+import com.fieldpunch.app.ui.MultiSelectDialog
 import com.fieldpunch.app.ui.PunchGroupBy
 import com.fieldpunch.app.ui.PunchTitles
 import com.fieldpunch.app.ui.jobsiteCardBorder
@@ -92,8 +104,11 @@ import com.fieldpunch.app.ui.rememberSampledBitmap
 import com.fieldpunch.app.ui.theme.JobsiteColors
 import kotlinx.coroutines.launch
 import java.io.File
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun ProjectDetailScreen(
     viewModel: ProjectDetailViewModel,
@@ -110,6 +125,14 @@ fun ProjectDetailScreen(
     var showExport by remember { mutableStateOf(false) }
     var showFilters by remember { mutableStateOf(false) }
     var saveMessage by remember { mutableStateOf<String?>(null) }
+    var confirmBulkDelete by remember { mutableStateOf(false) }
+    var bulkSheet by remember { mutableStateOf<BulkAction?>(null) }
+    var locationDraft by remember { mutableStateOf("") }
+    var locationFocused by remember { mutableStateOf(false) }
+    var locationSuggestionsOpen by remember { mutableStateOf(false) }
+    var tradeDraft by remember { mutableStateOf(listOf("General")) }
+    var subDraft by remember { mutableStateOf(emptyList<String>()) }
+    var showDatePicker by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
     val projectId = ui.project?.id
 
@@ -117,12 +140,12 @@ fun ProjectDetailScreen(
         val current = notice ?: return@LaunchedEffect
         if (projectId == null || current.projectId != projectId) return@LaunchedEffect
         val result = snackbarHostState.showSnackbar(
-            message = "Item #${current.itemNumber} moved to Recently Deleted",
+            message = current.message(),
             actionLabel = "Undo",
             duration = SnackbarDuration.Long,
         )
         if (result == SnackbarResult.ActionPerformed) {
-            viewModel.restoreItem(current.itemId)
+            viewModel.restoreItems(current.itemIds)
         }
         notices.clear()
     }
@@ -136,32 +159,52 @@ fun ProjectDetailScreen(
         }
     }
 
+    BackHandler(enabled = ui.selectionMode) { viewModel.exitSelection() }
+
     Box(Modifier.fillMaxSize()) {
     JobsiteScaffold(
         topBar = {
-            JobsiteTopAppBar(
-                title = { Text(ui.project?.name ?: "Project") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                },
-                actions = {
-                    IconButton(onClick = onOpenSettings) {
-                        Icon(Icons.Default.Settings, contentDescription = "Project settings")
-                    }
-                    IconButton(onClick = { showExport = true }) {
-                        Icon(Icons.Default.IosShare, contentDescription = "Share / Export")
-                    }
-                },
-            )
+            if (ui.selectionMode) {
+                JobsiteTopAppBar(
+                    title = { Text("${ui.selectedCount} selected") },
+                    navigationIcon = {
+                        IconButton(onClick = { viewModel.exitSelection() }) {
+                            Icon(Icons.Default.Close, contentDescription = "Exit selection")
+                        }
+                    },
+                    actions = {
+                        TextButton(onClick = { viewModel.selectAllVisible() }) {
+                            Text("Select all", color = JobsiteColors.SafetyOrange)
+                        }
+                    },
+                )
+            } else {
+                JobsiteTopAppBar(
+                    title = { Text(ui.project?.name ?: "Project") },
+                    navigationIcon = {
+                        IconButton(onClick = onBack) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        }
+                    },
+                    actions = {
+                        IconButton(onClick = onOpenSettings) {
+                            Icon(Icons.Default.Settings, contentDescription = "Project settings")
+                        }
+                        IconButton(onClick = { showExport = true }) {
+                            Icon(Icons.Default.IosShare, contentDescription = "Share / Export")
+                        }
+                    },
+                )
+            }
         },
         floatingActionButton = {
-            JobsiteFab(
-                onClick = onAddItem,
-                contentDescription = "Add punch item",
-                icon = Icons.Default.Add,
-            )
+            if (!ui.selectionMode) {
+                JobsiteFab(
+                    onClick = onAddItem,
+                    contentDescription = "Add punch item",
+                    icon = Icons.Default.Add,
+                )
+            }
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { padding ->
@@ -248,12 +291,37 @@ fun ProjectDetailScreen(
                                 item = item,
                                 photoCount = photoCount,
                                 leadPhoto = viewModel.leadPhotoFile(item.id, ui.photos),
+                                selected = item.id in ui.selectedIds,
+                                selectionMode = ui.selectionMode,
                                 onOpen = { onOpenItem(item.id) },
+                                onLongPress = { viewModel.enterSelection(item) },
+                                onToggle = { viewModel.toggleSelection(item) },
                                 onCycleStatus = { viewModel.cycleStatus(item.id) },
                             )
                         }
                     }
                 }
+            }
+            if (ui.selectionMode) {
+                BulkActionBar(
+                    enabled = ui.selectedCount > 0,
+                    onDelete = { confirmBulkDelete = true },
+                    onLocation = {
+                        locationDraft = ""
+                        bulkSheet = BulkAction.LOCATION
+                    },
+                    onPriority = { bulkSheet = BulkAction.PRIORITY },
+                    onStatus = { bulkSheet = BulkAction.STATUS },
+                    onTrades = {
+                        tradeDraft = listOf("General")
+                        bulkSheet = BulkAction.TRADES
+                    },
+                    onSubs = {
+                        subDraft = emptyList()
+                        bulkSheet = BulkAction.SUBS
+                    },
+                    onDueDate = { showDatePicker = true },
+                )
             }
         }
     }
@@ -415,6 +483,199 @@ fun ProjectDetailScreen(
             },
         )
     }
+
+    if (confirmBulkDelete) {
+        val count = ui.selectedCount
+        AlertDialog(
+            onDismissRequest = { confirmBulkDelete = false },
+            containerColor = JobsiteColors.Card,
+            title = { Text(if (count == 1) "Delete 1 item?" else "Delete $count items?") },
+            text = {
+                Text(
+                    if (count == 1) {
+                        "This item will move to Recently Deleted for 30 days."
+                    } else {
+                        "These $count items will move to Recently Deleted for 30 days."
+                    },
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmBulkDelete = false
+                    val currentProjectId = ui.project?.id ?: return@TextButton
+                    scope.launch {
+                        val deleted = viewModel.deleteSelected()
+                        notices.publish(
+                            currentProjectId,
+                            deleted.map { it.id },
+                            deleted.map { it.itemNumber },
+                        )
+                    }
+                }) { Text("Delete") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmBulkDelete = false }) { Text("Cancel") }
+            },
+        )
+    }
+
+    if (bulkSheet == BulkAction.LOCATION) {
+        AlertDialog(
+            onDismissRequest = { bulkSheet = null },
+            containerColor = JobsiteColors.Card,
+            title = { Text("Set location / room") },
+            text = {
+                LocationRoomField(
+                    value = locationDraft,
+                    projectLocations = ui.projectLocations,
+                    suggestionsOpen = locationFocused && locationSuggestionsOpen,
+                    onValueChange = {
+                        locationSuggestionsOpen = true
+                        locationDraft = it
+                    },
+                    onFocusChanged = { focused ->
+                        locationFocused = focused
+                        if (focused) locationSuggestionsOpen = true
+                    },
+                    onPickLocation = {
+                        locationSuggestionsOpen = false
+                        locationDraft = it
+                    },
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    bulkSheet = null
+                    scope.launch { viewModel.setSelectedLocation(locationDraft) }
+                }) { Text("Apply") }
+            },
+            dismissButton = { TextButton(onClick = { bulkSheet = null }) { Text("Cancel") } },
+        )
+    }
+
+    if (bulkSheet == BulkAction.PRIORITY) {
+        AlertDialog(
+            onDismissRequest = { bulkSheet = null },
+            containerColor = JobsiteColors.Card,
+            title = { Text("Set priority") },
+            text = {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PunchPriority.entries.forEach { priority ->
+                        JobsiteFilterChip(
+                            selected = false,
+                            onClick = {
+                                bulkSheet = null
+                                scope.launch { viewModel.setSelectedPriority(priority) }
+                            },
+                            label = priority.label,
+                        )
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { bulkSheet = null }) { Text("Cancel") } },
+        )
+    }
+
+    if (bulkSheet == BulkAction.STATUS) {
+        AlertDialog(
+            onDismissRequest = { bulkSheet = null },
+            containerColor = JobsiteColors.Card,
+            title = { Text("Set status") },
+            text = {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PunchStatus.entries.forEach { status ->
+                        JobsiteFilterChip(
+                            selected = false,
+                            onClick = {
+                                bulkSheet = null
+                                scope.launch { viewModel.setSelectedStatus(status) }
+                            },
+                            label = status.label,
+                        )
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { bulkSheet = null }) { Text("Cancel") } },
+        )
+    }
+
+    if (bulkSheet == BulkAction.TRADES) {
+        BulkNamePickerDialog(
+            title = "Set trades",
+            options = ui.projectTrades,
+            selected = tradeDraft,
+            addLabel = "+ Add new Trade",
+            onToggle = { name ->
+                tradeDraft = tradeDraft.toMutableList().also { next ->
+                    if (!next.remove(name)) next += name
+                    if (next.isEmpty()) next += "General"
+                }
+            },
+            onAdd = { name ->
+                scope.launch {
+                    val saved = viewModel.addProjectTrade(name)
+                    tradeDraft = (tradeDraft + saved).distinct()
+                }
+            },
+            onApply = {
+                bulkSheet = null
+                scope.launch { viewModel.setSelectedTrades(tradeDraft) }
+            },
+            onDismiss = { bulkSheet = null },
+        )
+    }
+
+    if (bulkSheet == BulkAction.SUBS) {
+        BulkNamePickerDialog(
+            title = "Set subcontractors",
+            options = ui.projectSubs,
+            selected = subDraft,
+            addLabel = "+ Add new Subcontractor",
+            onToggle = { name ->
+                subDraft = subDraft.toMutableList().also { next ->
+                    if (!next.remove(name)) next += name
+                }
+            },
+            onAdd = { name ->
+                scope.launch {
+                    val saved = viewModel.addProjectSubcontractor(name)
+                    subDraft = (subDraft + saved).distinct()
+                }
+            },
+            onApply = {
+                bulkSheet = null
+                scope.launch { viewModel.setSelectedSubcontractors(subDraft) }
+            },
+            onDismiss = { bulkSheet = null },
+        )
+    }
+
+    if (showDatePicker) {
+        val pickerState = rememberDatePickerState()
+        DatePickerDialog(
+            onDismissRequest = { showDatePicker = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    pickerState.selectedDateMillis?.let { millis ->
+                        val day = Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate().toEpochDay()
+                        scope.launch { viewModel.setSelectedDueDate(day) }
+                    }
+                    showDatePicker = false
+                }) { Text("Set date") }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = {
+                        showDatePicker = false
+                        scope.launch { viewModel.setSelectedDueDate(null) }
+                    }) { Text("Clear due date") }
+                    TextButton(onClick = { showDatePicker = false }) { Text("Cancel") }
+                }
+            },
+        ) {
+            DatePicker(state = pickerState)
+        }
+    }
 }
 
 @Composable
@@ -461,17 +722,31 @@ private fun PunchItemCard(
     item: PunchItemEntity,
     photoCount: Int,
     leadPhoto: File?,
+    selected: Boolean,
+    selectionMode: Boolean,
     onOpen: () -> Unit,
+    onLongPress: () -> Unit,
+    onToggle: () -> Unit,
     onCycleStatus: () -> Unit,
 ) {
     val status = PunchStatus.fromStorage(item.status)
     val bitmap by rememberSampledBitmap(leadPhoto, maxEdge = 320)
     Card(
-        onClick = onOpen,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .combinedClickable(
+                onClick = { if (selectionMode) onToggle() else onOpen() },
+                onLongClick = onLongPress,
+            ),
         shape = JobsiteCardShape,
-        colors = CardDefaults.cardColors(containerColor = JobsiteColors.Card),
-        border = jobsiteCardBorder(),
+        colors = CardDefaults.cardColors(
+            containerColor = if (selected) JobsiteColors.Input else JobsiteColors.Card,
+        ),
+        border = if (selected) {
+            androidx.compose.foundation.BorderStroke(2.dp, JobsiteColors.SafetyOrange)
+        } else {
+            jobsiteCardBorder()
+        },
     ) {
         Row(
             Modifier
@@ -524,9 +799,100 @@ private fun PunchItemCard(
                         color = JobsiteColors.Muted,
                     )
                     Spacer(Modifier.height(8.dp))
-                    JobsiteStatusPill(status = status, onClick = onCycleStatus)
+                    JobsiteStatusPill(
+                        status = status,
+                        onClick = { if (selectionMode) onToggle() else onCycleStatus() },
+                    )
                 }
             }
+        }
+    }
+}
+
+private enum class BulkAction { LOCATION, PRIORITY, STATUS, TRADES, SUBS }
+
+@Composable
+private fun BulkNamePickerDialog(
+    title: String,
+    options: List<String>,
+    selected: List<String>,
+    addLabel: String,
+    onToggle: (String) -> Unit,
+    onAdd: (String) -> Unit,
+    onApply: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var draft by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = JobsiteColors.Card,
+        title = { Text(title) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                options.forEach { option ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onToggle(option) },
+                    ) {
+                        androidx.compose.material3.Checkbox(
+                            checked = option in selected,
+                            onCheckedChange = { onToggle(option) },
+                            colors = com.fieldpunch.app.ui.jobsiteCheckboxColors(),
+                        )
+                        Text(option, color = JobsiteColors.OnCanvas)
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                JobsiteOutlinedTextField(
+                    value = draft,
+                    onValueChange = { draft = it },
+                    label = { Text(addLabel) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                TextButton(
+                    onClick = {
+                        if (draft.isNotBlank()) {
+                            onAdd(draft)
+                            draft = ""
+                        }
+                    },
+                ) { Text(addLabel) }
+            }
+        },
+        confirmButton = { TextButton(onClick = onApply) { Text("Apply") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun BulkActionBar(
+    enabled: Boolean,
+    onDelete: () -> Unit,
+    onLocation: () -> Unit,
+    onPriority: () -> Unit,
+    onStatus: () -> Unit,
+    onTrades: () -> Unit,
+    onSubs: () -> Unit,
+    onDueDate: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(JobsiteColors.Card)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            JobsiteOutlinedButton(onClick = onDelete, enabled = enabled) { Text("Delete") }
+            JobsiteOutlinedButton(onClick = onLocation, enabled = enabled) { Text("Location") }
+            JobsiteOutlinedButton(onClick = onPriority, enabled = enabled) { Text("Priority") }
+            JobsiteOutlinedButton(onClick = onStatus, enabled = enabled) { Text("Status") }
+            JobsiteOutlinedButton(onClick = onTrades, enabled = enabled) { Text("Trades") }
+            JobsiteOutlinedButton(onClick = onSubs, enabled = enabled) { Text("Subcontractors") }
+            JobsiteOutlinedButton(onClick = onDueDate, enabled = enabled) { Text("Due date") }
         }
     }
 }

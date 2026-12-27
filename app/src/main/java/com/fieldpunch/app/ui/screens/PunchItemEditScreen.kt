@@ -85,7 +85,8 @@ import com.fieldpunch.app.ui.JobsitePrimaryButton
 import com.fieldpunch.app.ui.JobsiteScaffold
 import com.fieldpunch.app.ui.JobsiteThumbShape
 import com.fieldpunch.app.ui.JobsiteTopAppBar
-import com.fieldpunch.app.ui.ProjectLocations
+import com.fieldpunch.app.ui.LocationRoomField
+import com.fieldpunch.app.ui.MultiSelectDialog
 import com.fieldpunch.app.ui.PunchItemEditorActions
 import com.fieldpunch.app.ui.jobsiteCardBorder
 import com.fieldpunch.app.ui.jobsiteCheckboxColors
@@ -458,122 +459,6 @@ fun PunchItemEditScreen(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun LocationRoomField(
-    value: String,
-    projectLocations: List<String>,
-    suggestionsOpen: Boolean,
-    onValueChange: (String) -> Unit,
-    onFocusChanged: (Boolean) -> Unit,
-    onPickLocation: (String) -> Unit,
-) {
-    val matches = remember(projectLocations, value) {
-        ProjectLocations.matching(projectLocations, value)
-    }
-    val recentChips = remember(projectLocations) {
-        ProjectLocations.recentChips(projectLocations)
-    }
-    val showSuggestions = suggestionsOpen && matches.isNotEmpty()
-
-    Column(Modifier.fillMaxWidth()) {
-        JobsiteOutlinedTextField(
-            value = value,
-            onValueChange = onValueChange,
-            label = { Text("Location / room") },
-            modifier = Modifier
-                .fillMaxWidth()
-                .onFocusChanged { onFocusChanged(it.isFocused) },
-        )
-        if (showSuggestions) {
-            Spacer(Modifier.height(4.dp))
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(JobsiteCardShape)
-                    .background(JobsiteColors.Card)
-                    .border(BorderStroke(1.dp, JobsiteColors.Hairline), JobsiteCardShape),
-            ) {
-                matches.forEach { suggestion ->
-                    Text(
-                        text = suggestion,
-                        color = JobsiteColors.OnCanvas,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .defaultMinSize(minHeight = 48.dp)
-                            .clickable { onPickLocation(suggestion) }
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                    )
-                }
-            }
-        }
-        if (recentChips.isNotEmpty()) {
-            Spacer(Modifier.height(8.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                recentChips.forEach { room ->
-                    JobsiteFilterChip(
-                        selected = ProjectLocations.matchesCurrent(value, room),
-                        onClick = { onPickLocation(room) },
-                        label = room,
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun MultiSelectDialog(
-    title: String,
-    options: List<String>,
-    selected: List<String>,
-    addLabel: String,
-    onToggle: (String) -> Unit,
-    onAdd: (String) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    var draft by remember { mutableStateOf("") }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = JobsiteColors.Card,
-        title = { Text(title) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                options.forEach { option ->
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onToggle(option) },
-                    ) {
-                        Checkbox(
-                            checked = option in selected,
-                            onCheckedChange = { onToggle(option) },
-                            colors = jobsiteCheckboxColors(),
-                        )
-                        Text(option, color = JobsiteColors.OnCanvas)
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-                JobsiteOutlinedTextField(
-                    value = draft,
-                    onValueChange = { draft = it },
-                    label = { Text(addLabel) },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                TextButton(
-                    onClick = {
-                        if (draft.isNotBlank()) {
-                            onAdd(draft)
-                            draft = ""
-                        }
-                    },
-                ) { Text(addLabel) }
-            }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
-    )
-}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
