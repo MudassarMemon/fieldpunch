@@ -34,6 +34,7 @@ import java.io.File
 class FieldPunchRepository(
     private val db: FieldPunchDatabase,
     private val photoStorage: PhotoStorage,
+    private val authorNameProvider: suspend () -> String = { "" },
 ) {
     private val projects = db.projectDao()
     private val items = db.punchItemDao()
@@ -600,6 +601,7 @@ class FieldPunchRepository(
                 kind = kind.name,
                 body = body.trim(),
                 createdAt = now,
+                authorName = authorNameProvider().trim(),
             ),
         )
         items.getById(punchItemId)?.let { item ->

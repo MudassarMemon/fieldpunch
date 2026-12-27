@@ -1,11 +1,13 @@
 package com.fieldpunch.app
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -13,6 +15,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.fieldpunch.app.ui.FieldPunchViewModelFactory
+import com.fieldpunch.app.ui.LaunchDestination
 import com.fieldpunch.app.ui.screens.PhotoCaptureScreen
 import com.fieldpunch.app.ui.screens.PhotoCaptureViewModel
 import com.fieldpunch.app.ui.screens.PhotoMarkupScreen
@@ -21,6 +24,7 @@ import com.fieldpunch.app.ui.screens.PhotoPreviewScreen
 import com.fieldpunch.app.ui.screens.PhotoPreviewViewModel
 import com.fieldpunch.app.ui.screens.ProjectDetailScreen
 import com.fieldpunch.app.ui.screens.ProjectDetailViewModel
+import com.fieldpunch.app.ui.screens.ProjectCreateWizardScreen
 import com.fieldpunch.app.ui.screens.ProjectEditScreen
 import com.fieldpunch.app.ui.screens.ProjectEditViewModel
 import com.fieldpunch.app.ui.screens.ProjectListScreen
@@ -41,10 +45,27 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.parseColor("#111317")),
         )
         val container = (application as FieldPunchApp).container
+        if (
+            LaunchDestination.shouldResetOnCreate(
+                savedInstanceStatePresent = savedInstanceState != null,
+                changingConfigurations = isChangingConfigurations,
+                pendingExternalResult = LaunchDestination.hasPendingExternalResult(savedInstanceState),
+            )
+        ) {
+            container.requestProjectsHomepage()
+        }
         setContent {
             FieldPunchTheme {
                 FieldPunchNav(container)
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (LaunchDestination.shouldReturnToProjectsOnLauncherReopen(intent.action, intent.categories.orEmpty())) {
+            (application as FieldPunchApp).container.requestProjectsHomepage()
         }
     }
 }
@@ -56,7 +77,18 @@ private fun FieldPunchNav(container: AppContainer) {
         nav.popBackStack("project/$projectId", inclusive = false)
     }
 
-    NavHost(navController = nav, startDestination = "projects") {
+    LaunchedEffect(container) {
+        container.launchHomeRequests.collect {
+            if (!nav.popBackStack(LaunchDestination.PROJECTS, inclusive = false)) {
+                nav.navigate(LaunchDestination.PROJECTS) {
+                    popUpTo(nav.graph.startDestinationId) { inclusive = false }
+                    launchSingleTop = true
+                }
+            }
+        }
+    }
+
+    NavHost(navController = nav, startDestination = LaunchDestination.startDestination()) {
         composable("projects") {
             val vm: ProjectListViewModel = viewModel(factory = FieldPunchViewModelFactory(container))
             ProjectListScreen(
@@ -72,14 +104,10 @@ private fun FieldPunchNav(container: AppContainer) {
         }
         composable("project/new") {
             val vm: ProjectEditViewModel = viewModel(factory = FieldPunchViewModelFactory(container))
-            ProjectEditScreen(
+            ProjectCreateWizardScreen(
                 viewModel = vm,
                 onBack = { nav.popBackStack() },
-                onSaved = { id ->
-                    nav.popBackStack()
-                    nav.navigate("project/$id")
-                },
-                onDeleted = { nav.popBackStack() },
+                onSaved = { nav.popBackStack() },
             )
         }
         composable(

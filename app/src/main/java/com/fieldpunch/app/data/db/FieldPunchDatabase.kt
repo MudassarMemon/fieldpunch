@@ -19,7 +19,7 @@ import com.fieldpunch.app.data.model.ConstructionTrades
         PunchItemSubcontractorEntity::class,
         PunchUpdateEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = true,
 )
 abstract class FieldPunchDatabase : RoomDatabase() {
@@ -212,9 +212,15 @@ abstract class FieldPunchDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE punch_updates ADD COLUMN authorName TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         fun create(context: Context): FieldPunchDatabase =
             Room.databaseBuilder(context.applicationContext, FieldPunchDatabase::class.java, NAME)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                 .build()
 
         fun createInMemory(context: Context): FieldPunchDatabase =

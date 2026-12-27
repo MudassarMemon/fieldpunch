@@ -73,6 +73,8 @@ import com.fieldpunch.app.data.model.RecentlyDeleted
 import com.fieldpunch.app.data.model.RecentlyDeletedNotices
 import com.fieldpunch.app.export.ExportKind
 import com.fieldpunch.app.export.pdf.PdfExportOptions
+import com.fieldpunch.app.ui.EmptyStateHintOverlay
+import com.fieldpunch.app.ui.EmptyStateHints
 import com.fieldpunch.app.ui.Formatters
 import com.fieldpunch.app.ui.JobsiteCardShape
 import com.fieldpunch.app.ui.JobsiteFab
@@ -134,6 +136,7 @@ fun ProjectDetailScreen(
         }
     }
 
+    Box(Modifier.fillMaxSize()) {
     JobsiteScaffold(
         topBar = {
             JobsiteTopAppBar(
@@ -253,6 +256,11 @@ fun ProjectDetailScreen(
                 }
             }
         }
+    }
+    EmptyStateHintOverlay(
+        visible = ui.project != null && EmptyStateHints.showPunchListHint(ui.activeItemCount),
+        text = EmptyStateHints.PUNCH_HINT,
+    )
     }
 
     if (showFilters) {

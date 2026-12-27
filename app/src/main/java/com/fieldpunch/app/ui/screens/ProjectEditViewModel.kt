@@ -27,6 +27,7 @@ data class ProjectFormState(
     val error: String? = null,
     val saving: Boolean = false,
     val deletedCount: Int = 0,
+    val wizardStep: Int = 1,
 )
 
 class ProjectEditViewModel(
@@ -167,6 +168,10 @@ class ProjectEditViewModel(
                 _state.update { it.copy(subcontractors = repository.getProjectSubcontractors(id)) }
             }
         }
+    }
+
+    fun setWizardStep(step: Int) {
+        _state.update { it.copy(wizardStep = step, error = null) }
     }
 
     fun save(onSaved: (Long) -> Unit) {

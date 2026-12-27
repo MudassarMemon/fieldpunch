@@ -22,9 +22,7 @@ object PhotoStamp {
         locale: Locale = Locale.getDefault(),
     ): String {
         val zoned = Instant.ofEpochMilli(millis).atZone(zone)
-        val dateTime = DateTimeFormatter.ofPattern("MMMM d, yyyy 'at' h:mm a", locale).format(zoned)
-        val abbreviation = DateTimeFormatter.ofPattern("z", locale).format(zoned)
-        return "$dateTime $abbreviation"
+        return DateTimeFormatter.ofPattern("MMMM d, yyyy 'at' h:mm a", locale).format(zoned)
     }
 
     fun lines(

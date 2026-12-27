@@ -180,4 +180,42 @@ class FieldPunchMigrationTest {
         }
         helper.close()
     }
+
+    @Test
+    fun migration4To5AddsAuthorNameWithoutRewritingExistingHistory() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(null)
+                .callback(
+                    object : SupportSQLiteOpenHelper.Callback(4) {
+                        override fun onCreate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                            db.execSQL(
+                                "CREATE TABLE IF NOT EXISTS `punch_updates` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `punchItemId` INTEGER NOT NULL, `kind` TEXT NOT NULL, `body` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, FOREIGN KEY(`punchItemId`) REFERENCES `punch_items`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+                            )
+                        }
+
+                        override fun onUpgrade(
+                            db: androidx.sqlite.db.SupportSQLiteDatabase,
+                            oldVersion: Int,
+                            newVersion: Int,
+                        ) = Unit
+                    },
+                )
+                .build(),
+        )
+        val db = helper.writableDatabase
+        db.execSQL(
+            "INSERT INTO punch_updates (punchItemId, kind, body, createdAt) VALUES (1, 'MANUAL', 'Existing note', 10)",
+        )
+
+        FieldPunchDatabase.MIGRATION_4_5.migrate(db)
+
+        db.query("SELECT body, authorName FROM punch_updates WHERE id = 1").use { cursor ->
+            assertThat(cursor.moveToFirst()).isTrue()
+            assertThat(cursor.getString(0)).isEqualTo("Existing note")
+            assertThat(cursor.getString(1)).isEqualTo("")
+        }
+        helper.close()
+    }
 }

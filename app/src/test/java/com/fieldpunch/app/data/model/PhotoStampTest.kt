@@ -17,11 +17,13 @@ import java.util.Locale
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class PhotoStampTest {
     @Test
-    fun formatsHumanReadableTimestampWithZoneAbbreviation() {
+    fun formatsHumanReadableLocalTimestampWithoutZoneAbbreviation() {
         val zone = ZoneId.of("America/New_York")
         val millis = LocalDateTime.of(2026, 5, 13, 12, 6).atZone(zone).toInstant().toEpochMilli()
         val formatted = PhotoStamp.formatTimestamp(millis, zone, Locale.US)
-        assertThat(formatted).isEqualTo("May 13, 2026 at 12:06 PM EDT")
+        assertThat(formatted).isEqualTo("May 13, 2026 at 12:06 PM")
+        assertThat(formatted).doesNotContain("EDT")
+        assertThat(formatted).doesNotContain("EST")
     }
 
     @Test

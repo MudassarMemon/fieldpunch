@@ -177,6 +177,7 @@ data class PunchUpdateEntity(
     val kind: String,
     val body: String,
     val createdAt: Long,
+    val authorName: String = "",
 )
 
 data class StatusCounts(

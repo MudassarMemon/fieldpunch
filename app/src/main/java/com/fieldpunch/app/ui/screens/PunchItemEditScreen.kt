@@ -776,7 +776,11 @@ private fun HistoryTimelineEntry(
         Spacer(Modifier.width(8.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                "${Formatters.timestamp(row.update.createdAt)} · ${kind.label}",
+                com.fieldpunch.app.ui.HistoryAuthor.historyMeta(
+                    Formatters.timestamp(row.update.createdAt),
+                    kind.label,
+                    row.update.authorName,
+                ),
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.SemiBold,
                 color = JobsiteColors.OnCanvas,

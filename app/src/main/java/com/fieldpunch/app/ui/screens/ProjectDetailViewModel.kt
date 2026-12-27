@@ -50,6 +50,7 @@ data class ProjectDetailUi(
     val exportError: String? = null,
     val lastExport: ExportArtifact? = null,
     val deletedCount: Int = 0,
+    val activeItemCount: Int = 0,
     val undoItemId: Long? = null,
     val undoItemNumber: Int? = null,
 )
@@ -112,6 +113,7 @@ class ProjectDetailViewModel(
             exportError = error,
             lastExport = artifact,
             deletedCount = quad.items.count { it.deletedAt != null },
+            activeItemCount = activeItems.size,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ProjectDetailUi())
 

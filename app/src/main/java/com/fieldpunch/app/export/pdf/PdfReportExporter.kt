@@ -511,7 +511,12 @@ class PdfReportExporter(
 
     private fun updateLine(update: PunchUpdateWithPhotos): String {
         val kind = UpdateKind.fromStorage(update.update.kind).label
-        return "${timestamp(update.update.createdAt)}  ·  $kind  ·  ${update.update.body}"
+        val author = com.fieldpunch.app.ui.HistoryAuthor.visibleName(update.update.authorName)
+        return if (author == null) {
+            "${timestamp(update.update.createdAt)}  ·  $kind  ·  ${update.update.body}"
+        } else {
+            "${timestamp(update.update.createdAt)}  ·  $kind  ·  $author  ·  ${update.update.body}"
+        }
     }
 
     private fun timestamp(value: Long): String =

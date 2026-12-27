@@ -10,4 +10,13 @@ class FormattersTest {
         assertThat(Formatters.photoCount(1)).isEqualTo("1 photo")
         assertThat(Formatters.photoCount(2)).isEqualTo("2 photos")
     }
+
+    @Test
+    fun timestampsStayLocalWithoutZoneLabels() {
+        val formatted = Formatters.timestamp(1_778_000_000_000)
+        assertThat(formatted).doesNotContain("EST")
+        assertThat(formatted).doesNotContain("EDT")
+        assertThat(formatted).doesNotContain("UTC")
+        assertThat(formatted).contains("-")
+    }
 }
