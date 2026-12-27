@@ -23,9 +23,12 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -72,6 +75,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -126,6 +130,7 @@ fun ProjectDetailScreen(
     var showFilters by remember { mutableStateOf(false) }
     var saveMessage by remember { mutableStateOf<String?>(null) }
     var confirmBulkDelete by remember { mutableStateOf(false) }
+    var showBulkUpdate by remember { mutableStateOf(false) }
     var bulkSheet by remember { mutableStateOf<BulkAction?>(null) }
     var locationDraft by remember { mutableStateOf("") }
     var locationFocused by remember { mutableStateOf(false) }
@@ -207,6 +212,14 @@ fun ProjectDetailScreen(
             }
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
+        bottomBar = {
+            if (ui.selectionMode && ui.selectedCount > 0) {
+                BulkActionBar(
+                    onUpdate = { showBulkUpdate = true },
+                    onDelete = { confirmBulkDelete = true },
+                )
+            }
+        },
     ) { padding ->
         Column(
             modifier = Modifier
@@ -253,8 +266,10 @@ fun ProjectDetailScreen(
             HorizontalDivider(color = JobsiteColors.Hairline)
             LazyColumn(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .background(JobsiteColors.Canvas),
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .background(JobsiteColors.Canvas)
+                    .testTag("punch-list"),
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
@@ -301,27 +316,6 @@ fun ProjectDetailScreen(
                         }
                     }
                 }
-            }
-            if (ui.selectionMode) {
-                BulkActionBar(
-                    enabled = ui.selectedCount > 0,
-                    onDelete = { confirmBulkDelete = true },
-                    onLocation = {
-                        locationDraft = ""
-                        bulkSheet = BulkAction.LOCATION
-                    },
-                    onPriority = { bulkSheet = BulkAction.PRIORITY },
-                    onStatus = { bulkSheet = BulkAction.STATUS },
-                    onTrades = {
-                        tradeDraft = listOf("General")
-                        bulkSheet = BulkAction.TRADES
-                    },
-                    onSubs = {
-                        subDraft = emptyList()
-                        bulkSheet = BulkAction.SUBS
-                    },
-                    onDueDate = { showDatePicker = true },
-                )
             }
         }
     }
@@ -517,6 +511,70 @@ fun ProjectDetailScreen(
                 TextButton(onClick = { confirmBulkDelete = false }) { Text("Cancel") }
             },
         )
+    }
+
+    if (showBulkUpdate) {
+        ModalBottomSheet(
+            onDismissRequest = { showBulkUpdate = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = JobsiteColors.Card,
+            contentColor = JobsiteColors.OnCanvas,
+        ) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 28.dp)
+                    .testTag("bulk-update-sheet"),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text("Update selected", style = MaterialTheme.typography.titleMedium, color = JobsiteColors.OnCanvas)
+                JobsiteOutlinedButton(
+                    onClick = {
+                        showBulkUpdate = false
+                        locationDraft = ""
+                        bulkSheet = BulkAction.LOCATION
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("Location") }
+                JobsiteOutlinedButton(
+                    onClick = {
+                        showBulkUpdate = false
+                        bulkSheet = BulkAction.PRIORITY
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("Priority") }
+                JobsiteOutlinedButton(
+                    onClick = {
+                        showBulkUpdate = false
+                        bulkSheet = BulkAction.STATUS
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("Status") }
+                JobsiteOutlinedButton(
+                    onClick = {
+                        showBulkUpdate = false
+                        tradeDraft = listOf("General")
+                        bulkSheet = BulkAction.TRADES
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("Trades") }
+                JobsiteOutlinedButton(
+                    onClick = {
+                        showBulkUpdate = false
+                        subDraft = emptyList()
+                        bulkSheet = BulkAction.SUBS
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("Subcontractors") }
+                JobsiteOutlinedButton(
+                    onClick = {
+                        showBulkUpdate = false
+                        showDatePicker = true
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("Due date") }
+            }
+        }
     }
 
     if (bulkSheet == BulkAction.LOCATION) {
@@ -866,34 +924,29 @@ private fun BulkNamePickerDialog(
     )
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun BulkActionBar(
-    enabled: Boolean,
+    onUpdate: () -> Unit,
     onDelete: () -> Unit,
-    onLocation: () -> Unit,
-    onPriority: () -> Unit,
-    onStatus: () -> Unit,
-    onTrades: () -> Unit,
-    onSubs: () -> Unit,
-    onDueDate: () -> Unit,
 ) {
-    Column(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
             .background(JobsiteColors.Card)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+            .windowInsetsPadding(WindowInsets.navigationBars)
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .testTag("bulk-action-bar"),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            JobsiteOutlinedButton(onClick = onDelete, enabled = enabled) { Text("Delete") }
-            JobsiteOutlinedButton(onClick = onLocation, enabled = enabled) { Text("Location") }
-            JobsiteOutlinedButton(onClick = onPriority, enabled = enabled) { Text("Priority") }
-            JobsiteOutlinedButton(onClick = onStatus, enabled = enabled) { Text("Status") }
-            JobsiteOutlinedButton(onClick = onTrades, enabled = enabled) { Text("Trades") }
-            JobsiteOutlinedButton(onClick = onSubs, enabled = enabled) { Text("Subcontractors") }
-            JobsiteOutlinedButton(onClick = onDueDate, enabled = enabled) { Text("Due date") }
-        }
+        JobsiteOutlinedButton(
+            onClick = onUpdate,
+            modifier = Modifier.weight(1f),
+        ) { Text("Update") }
+        JobsiteOutlinedButton(
+            onClick = onDelete,
+            modifier = Modifier.weight(1f),
+        ) { Text("Delete") }
     }
 }
 

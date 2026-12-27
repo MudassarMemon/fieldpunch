@@ -40,6 +40,7 @@ import com.fieldpunch.app.ui.theme.JobsiteColors
 fun JobsiteScaffold(
     modifier: Modifier = Modifier,
     topBar: @Composable () -> Unit = {},
+    bottomBar: @Composable () -> Unit = {},
     floatingActionButton: @Composable () -> Unit = {},
     snackbarHost: @Composable () -> Unit = {},
     content: @Composable (PaddingValues) -> Unit,
@@ -50,6 +51,7 @@ fun JobsiteScaffold(
         contentColor = JobsiteColors.OnCanvas,
         contentWindowInsets = WindowInsets.safeDrawing,
         topBar = topBar,
+        bottomBar = bottomBar,
         floatingActionButton = floatingActionButton,
         snackbarHost = snackbarHost,
         content = content,
