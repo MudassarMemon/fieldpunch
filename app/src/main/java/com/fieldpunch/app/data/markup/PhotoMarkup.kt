@@ -5,6 +5,8 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.graphics.RectF
 import org.json.JSONArray
 import org.json.JSONObject
@@ -18,7 +20,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 
-enum class MarkupTool { DRAW, SHAPES, TEXT, ERASER, MOVE }
+enum class MarkupTool { PAN, DRAW, SHAPES, TEXT, ERASER }
 
 enum class MarkupShape { CIRCLE, ARROW, RECTANGLE, TRIANGLE, CLOUD }
 
@@ -35,6 +37,7 @@ sealed class MarkupAnnotation {
         val right: Float,
         val bottom: Float,
         val strokeWidth: Float = MarkupStroke.DEFAULT,
+        val erasures: List<MarkupErase> = emptyList(),
         override val id: String = UUID.randomUUID().toString(),
     ) : MarkupAnnotation()
 
@@ -45,6 +48,7 @@ sealed class MarkupAnnotation {
         val right: Float,
         val bottom: Float,
         val strokeWidth: Float = MarkupStroke.DEFAULT,
+        val erasures: List<MarkupErase> = emptyList(),
         override val id: String = UUID.randomUUID().toString(),
     ) : MarkupAnnotation()
 
@@ -55,6 +59,7 @@ sealed class MarkupAnnotation {
         val right: Float,
         val bottom: Float,
         val strokeWidth: Float = MarkupStroke.DEFAULT,
+        val erasures: List<MarkupErase> = emptyList(),
         override val id: String = UUID.randomUUID().toString(),
     ) : MarkupAnnotation()
 
@@ -65,6 +70,7 @@ sealed class MarkupAnnotation {
         val right: Float,
         val bottom: Float,
         val strokeWidth: Float = MarkupStroke.DEFAULT,
+        val erasures: List<MarkupErase> = emptyList(),
         override val id: String = UUID.randomUUID().toString(),
     ) : MarkupAnnotation()
 
@@ -75,6 +81,7 @@ sealed class MarkupAnnotation {
         val endX: Float,
         val endY: Float,
         val strokeWidth: Float = MarkupStroke.DEFAULT,
+        val erasures: List<MarkupErase> = emptyList(),
         override val id: String = UUID.randomUUID().toString(),
     ) : MarkupAnnotation()
 
@@ -82,6 +89,7 @@ sealed class MarkupAnnotation {
         override val color: Int,
         val points: List<MarkupPoint>,
         val strokeWidth: Float = MarkupStroke.DEFAULT,
+        val erasures: List<MarkupErase> = emptyList(),
         override val id: String = UUID.randomUUID().toString(),
     ) : MarkupAnnotation()
 
@@ -96,6 +104,8 @@ sealed class MarkupAnnotation {
         val italic: Boolean = false,
         val underline: Boolean = false,
         val font: String = MarkupFonts.SANS,
+        val boxWidth: Float = 0f,
+        val erasures: List<MarkupErase> = emptyList(),
         override val id: String = UUID.randomUUID().toString(),
     ) : MarkupAnnotation()
 }
@@ -208,14 +218,24 @@ object MarkupEditor {
             points = annotation.points.map { MarkupPoint(it.x + dx, it.y + dy) },
         )
         is MarkupAnnotation.TextCallout -> annotation.copy(x = annotation.x + dx, y = annotation.y + dy)
-    }
+    }.withErasures(MarkupEraser.translate(annotation.erasures(), dx, dy))
 
     fun resizeOval(annotation: MarkupAnnotation.Oval, handleX: Float, handleY: Float): MarkupAnnotation.Oval {
         val left = min(annotation.left, annotation.right)
         val top = min(annotation.top, annotation.bottom)
         val right = max(handleX, left + 0.04f).coerceAtMost(1f)
         val bottom = max(handleY, top + 0.04f).coerceAtMost(1f)
-        return annotation.copy(left = left, top = top, right = right, bottom = bottom)
+        return mapBounds(
+            annotation,
+            min(annotation.left, annotation.right),
+            min(annotation.top, annotation.bottom),
+            max(annotation.left, annotation.right),
+            max(annotation.top, annotation.bottom),
+            left,
+            top,
+            right,
+            bottom,
+        ) as MarkupAnnotation.Oval
     }
 
     fun resize(annotation: MarkupAnnotation, handleX: Float, handleY: Float): MarkupAnnotation {
@@ -232,17 +252,27 @@ object MarkupEditor {
         val cy = (annotation.top + annotation.bottom) / 2f
         val halfW = max((annotation.right - annotation.left) / 2f * factor, 0.02f)
         val halfH = max((annotation.bottom - annotation.top) / 2f * factor, 0.02f)
-        return annotation.copy(
-            left = (cx - halfW).coerceIn(0f, 1f),
-            top = (cy - halfH).coerceIn(0f, 1f),
-            right = (cx + halfW).coerceIn(0f, 1f),
-            bottom = (cy + halfH).coerceIn(0f, 1f),
-        )
+        return mapBounds(
+            annotation,
+            annotation.left,
+            annotation.top,
+            annotation.right,
+            annotation.bottom,
+            (cx - halfW).coerceIn(0f, 1f),
+            (cy - halfH).coerceIn(0f, 1f),
+            (cx + halfW).coerceIn(0f, 1f),
+            (cy + halfH).coerceIn(0f, 1f),
+        ) as MarkupAnnotation.Oval
     }
 
     fun scale(annotation: MarkupAnnotation, factor: Float): MarkupAnnotation {
         if (annotation is MarkupAnnotation.TextCallout) {
-            return annotation.copy(scale = (annotation.scale * factor).coerceIn(0.7f, 2.8f))
+            val old = textBounds(annotation)
+            val updated = annotation.copy(scale = (annotation.scale * factor).coerceIn(0.7f, 2.8f))
+            val next = textBounds(updated)
+            return updated.withErasures(
+                MarkupEraser.map(annotation.erasures, old[0], old[1], old[2], old[3], next[0], next[1], next[2], next[3]),
+            )
         }
         val bounds = boundsNorm(annotation)
         val cx = (bounds[0] + bounds[2]) / 2f
@@ -286,12 +316,119 @@ object MarkupEditor {
         annotations: List<MarkupAnnotation>,
         x: Float,
         y: Float,
-        slop: Float = 0.055f,
+        radius: Float = MarkupEraser.DEFAULT_RADIUS,
         imageWidth: Float = 1000f,
         imageHeight: Float = 1000f,
-    ): List<MarkupAnnotation> {
-        val hit = hitTest(annotations, x, y, slop, imageWidth, imageHeight) ?: return annotations
-        return delete(annotations, hit.id)
+    ): List<MarkupAnnotation> = MarkupEraser.brush(annotations, x, y, radius, imageWidth, imageHeight)
+
+    fun handleAt(
+        annotation: MarkupAnnotation,
+        x: Float,
+        y: Float,
+        slop: Float = 0.045f,
+        imageWidth: Float = 1000f,
+        imageHeight: Float = 1000f,
+    ): MarkupHandle? {
+        val box = PhotoMarkup.selectionRect(annotation, imageWidth, imageHeight)
+        fun near(px: Float, py: Float) = hypot(((x * imageWidth) - px).toDouble(), ((y * imageHeight) - py).toDouble()) <= slop * imageWidth
+        if (annotation is MarkupAnnotation.Arrow) {
+            if (hypot((x - annotation.startX).toDouble(), (y - annotation.startY).toDouble()) <= slop) return MarkupHandle.START
+            if (hypot((x - annotation.endX).toDouble(), (y - annotation.endY).toDouble()) <= slop) return MarkupHandle.END
+        }
+        val deleteX = box.right
+        val deleteY = box.top - slop * imageHeight * 1.4f
+        if (near(deleteX, deleteY)) {
+            return MarkupHandle.DELETE
+        }
+        if (near(box.left, box.top)) return MarkupHandle.TOP_LEFT
+        if (near(box.right, box.top)) return MarkupHandle.TOP_RIGHT
+        if (near(box.left, box.bottom)) return MarkupHandle.BOTTOM_LEFT
+        if (near(box.right, box.bottom)) return MarkupHandle.BOTTOM_RIGHT
+        if (near(box.right, (box.top + box.bottom) / 2f)) return MarkupHandle.RIGHT
+        if (near(box.left, (box.top + box.bottom) / 2f)) return MarkupHandle.LEFT
+        if (near((box.left + box.right) / 2f, box.top)) return MarkupHandle.TOP
+        if (near((box.left + box.right) / 2f, box.bottom)) return MarkupHandle.BOTTOM
+        if (hits(annotation, x, y, slop, imageWidth, imageHeight)) return MarkupHandle.BODY
+        return null
+    }
+
+    fun resizeHandle(
+        annotation: MarkupAnnotation,
+        handle: MarkupHandle,
+        x: Float,
+        y: Float,
+        imageWidth: Float = 1000f,
+        imageHeight: Float = 1000f,
+    ): MarkupAnnotation {
+        if (annotation is MarkupAnnotation.Arrow) {
+            val updated = when (handle) {
+                MarkupHandle.START -> annotation.copy(startX = x, startY = y)
+                MarkupHandle.END -> annotation.copy(endX = x, endY = y)
+                else -> return resize(annotation, x, y)
+            }
+            val old = boundsNorm(annotation)
+            val next = boundsNorm(updated)
+            return updated.withErasures(
+                MarkupEraser.map(annotation.erasures, old[0], old[1], old[2], old[3], next[0], next[1], next[2], next[3]),
+            )
+        }
+        if (annotation is MarkupAnnotation.TextCallout) {
+            val bounds = textBounds(annotation, imageWidth, imageHeight)
+            val right = when (handle) {
+                MarkupHandle.LEFT, MarkupHandle.TOP_LEFT, MarkupHandle.BOTTOM_LEFT -> bounds[2]
+                MarkupHandle.RIGHT, MarkupHandle.TOP_RIGHT, MarkupHandle.BOTTOM_RIGHT -> x
+                else -> bounds[2]
+            }
+            val newLeft = when (handle) {
+                MarkupHandle.LEFT, MarkupHandle.TOP_LEFT, MarkupHandle.BOTTOM_LEFT -> x.coerceAtMost(right - 0.08f)
+                else -> annotation.x
+            }
+            val width = (right - newLeft).coerceAtLeast(0.12f)
+            val scale = when (handle) {
+                MarkupHandle.BOTTOM, MarkupHandle.BOTTOM_LEFT, MarkupHandle.BOTTOM_RIGHT ->
+                    (annotation.scale * ((y - bounds[1]) / (bounds[3] - bounds[1]).coerceAtLeast(0.02f))).coerceIn(0.7f, 2.8f)
+                MarkupHandle.TOP, MarkupHandle.TOP_LEFT, MarkupHandle.TOP_RIGHT ->
+                    (annotation.scale * ((bounds[3] - y) / (bounds[3] - bounds[1]).coerceAtLeast(0.02f))).coerceIn(0.7f, 2.8f)
+                else -> annotation.scale
+            }
+            val newTop = when (handle) {
+                MarkupHandle.TOP, MarkupHandle.TOP_LEFT, MarkupHandle.TOP_RIGHT -> y
+                else -> annotation.y
+            }
+            val updated = annotation.copy(x = newLeft, y = newTop, boxWidth = width, scale = scale)
+            val next = textBounds(updated, imageWidth, imageHeight)
+            return updated.withErasures(
+                MarkupEraser.map(annotation.erasures, bounds[0], bounds[1], bounds[2], bounds[3], next[0], next[1], next[2], next[3]),
+            )
+        }
+        val bounds = boundsNorm(annotation)
+        val left = when (handle) {
+            MarkupHandle.LEFT, MarkupHandle.TOP_LEFT, MarkupHandle.BOTTOM_LEFT -> x
+            else -> bounds[0]
+        }
+        val right = when (handle) {
+            MarkupHandle.RIGHT, MarkupHandle.TOP_RIGHT, MarkupHandle.BOTTOM_RIGHT -> x
+            else -> bounds[2]
+        }
+        val top = when (handle) {
+            MarkupHandle.TOP, MarkupHandle.TOP_LEFT, MarkupHandle.TOP_RIGHT -> y
+            else -> bounds[1]
+        }
+        val bottom = when (handle) {
+            MarkupHandle.BOTTOM, MarkupHandle.BOTTOM_LEFT, MarkupHandle.BOTTOM_RIGHT -> y
+            else -> bounds[3]
+        }
+        return mapBounds(
+            annotation,
+            bounds[0],
+            bounds[1],
+            bounds[2],
+            bounds[3],
+            min(left, right),
+            min(top, bottom),
+            max(left, right).coerceAtLeast(min(left, right) + 0.04f),
+            max(top, bottom).coerceAtLeast(min(top, bottom) + 0.04f),
+        )
     }
 
     fun delete(annotations: List<MarkupAnnotation>, id: String): List<MarkupAnnotation> =
@@ -380,10 +517,23 @@ object MarkupEditor {
                 annotation.copy(
                     x = newLeft,
                     y = newTop,
+                    boxWidth = (newRight - newLeft).coerceAtLeast(0.12f),
                     scale = (annotation.scale * factor).coerceIn(0.7f, 2.8f),
                 )
             }
-        }
+        }.withErasures(
+            MarkupEraser.map(
+                annotation.erasures(),
+                oldLeft,
+                oldTop,
+                oldRight,
+                oldBottom,
+                newLeft,
+                newTop,
+                newRight,
+                newBottom,
+            ),
+        )
     }
 
     private fun hitsBounds(
@@ -475,6 +625,7 @@ object PhotoMarkup {
                     obj.put("right", annotation.right.toDouble())
                     obj.put("bottom", annotation.bottom.toDouble())
                     obj.put("strokeWidth", annotation.strokeWidth.toDouble())
+                    putErasures(obj, annotation.erasures)
                 }
                 is MarkupAnnotation.Rect -> {
                     obj.put("type", "rect")
@@ -483,6 +634,7 @@ object PhotoMarkup {
                     obj.put("right", annotation.right.toDouble())
                     obj.put("bottom", annotation.bottom.toDouble())
                     obj.put("strokeWidth", annotation.strokeWidth.toDouble())
+                    putErasures(obj, annotation.erasures)
                 }
                 is MarkupAnnotation.Triangle -> {
                     obj.put("type", "triangle")
@@ -491,6 +643,7 @@ object PhotoMarkup {
                     obj.put("right", annotation.right.toDouble())
                     obj.put("bottom", annotation.bottom.toDouble())
                     obj.put("strokeWidth", annotation.strokeWidth.toDouble())
+                    putErasures(obj, annotation.erasures)
                 }
                 is MarkupAnnotation.Cloud -> {
                     obj.put("type", "cloud")
@@ -499,6 +652,7 @@ object PhotoMarkup {
                     obj.put("right", annotation.right.toDouble())
                     obj.put("bottom", annotation.bottom.toDouble())
                     obj.put("strokeWidth", annotation.strokeWidth.toDouble())
+                    putErasures(obj, annotation.erasures)
                 }
                 is MarkupAnnotation.Arrow -> {
                     obj.put("type", "arrow")
@@ -507,6 +661,7 @@ object PhotoMarkup {
                     obj.put("endX", annotation.endX.toDouble())
                     obj.put("endY", annotation.endY.toDouble())
                     obj.put("strokeWidth", annotation.strokeWidth.toDouble())
+                    putErasures(obj, annotation.erasures)
                 }
                 is MarkupAnnotation.Freehand -> {
                     obj.put("type", "freehand")
@@ -516,6 +671,7 @@ object PhotoMarkup {
                         points.put(JSONObject().put("x", point.x.toDouble()).put("y", point.y.toDouble()))
                     }
                     obj.put("points", points)
+                    putErasures(obj, annotation.erasures)
                 }
                 is MarkupAnnotation.TextCallout -> {
                     obj.put("type", "text")
@@ -529,6 +685,8 @@ object PhotoMarkup {
                     obj.put("italic", annotation.italic)
                     obj.put("underline", annotation.underline)
                     obj.put("font", MarkupFonts.normalize(annotation.font))
+                    obj.put("boxWidth", annotation.boxWidth.toDouble())
+                    putErasures(obj, annotation.erasures)
                 }
             }
             array.put(obj)
@@ -554,6 +712,7 @@ object PhotoMarkup {
                             obj.getDouble("right").toFloat(),
                             obj.getDouble("bottom").toFloat(),
                             stroke,
+                            readErasures(obj),
                             id,
                         ),
                     )
@@ -565,6 +724,7 @@ object PhotoMarkup {
                             obj.getDouble("right").toFloat(),
                             obj.getDouble("bottom").toFloat(),
                             stroke,
+                            readErasures(obj),
                             id,
                         ),
                     )
@@ -576,6 +736,7 @@ object PhotoMarkup {
                             obj.getDouble("right").toFloat(),
                             obj.getDouble("bottom").toFloat(),
                             stroke,
+                            readErasures(obj),
                             id,
                         ),
                     )
@@ -587,6 +748,7 @@ object PhotoMarkup {
                             obj.getDouble("right").toFloat(),
                             obj.getDouble("bottom").toFloat(),
                             stroke,
+                            readErasures(obj),
                             id,
                         ),
                     )
@@ -598,6 +760,7 @@ object PhotoMarkup {
                             obj.getDouble("endX").toFloat(),
                             obj.getDouble("endY").toFloat(),
                             stroke,
+                            readErasures(obj),
                             id,
                         ),
                     )
@@ -609,7 +772,7 @@ object PhotoMarkup {
                                 add(MarkupPoint(point.getDouble("x").toFloat(), point.getDouble("y").toFloat()))
                             }
                         }
-                        add(MarkupAnnotation.Freehand(color, points, stroke, id))
+                        add(MarkupAnnotation.Freehand(color, points, stroke, readErasures(obj), id))
                     }
                     "text" -> {
                         val modern = obj.has("textColor") || obj.has("backgroundColor")
@@ -627,6 +790,8 @@ object PhotoMarkup {
                                 italic = obj.optBoolean("italic", false),
                                 underline = obj.optBoolean("underline", false),
                                 font = MarkupFonts.normalize(obj.optString("font", MarkupFonts.SANS)),
+                                boxWidth = obj.optDouble("boxWidth", 0.0).toFloat(),
+                                erasures = readErasures(obj),
                                 id = id,
                             ),
                         )
@@ -670,6 +835,10 @@ object PhotoMarkup {
                 strokeWidth = stroke
                 strokeCap = Paint.Cap.ROUND
                 strokeJoin = Paint.Join.ROUND
+            }
+            val erasures = annotation.erasures()
+            if (erasures.isNotEmpty()) {
+                canvas.saveLayer(0f, 0f, width, height, null)
             }
             when (annotation) {
                 is MarkupAnnotation.Oval -> {
@@ -743,19 +912,100 @@ object PhotoMarkup {
                 }
                 is MarkupAnnotation.TextCallout -> MarkupText.draw(canvas, annotation, width, height)
             }
-            if (annotation.id == selectedId) {
-                val highlight = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = Color.parseColor("#F97316")
-                    style = Paint.Style.STROKE
-                    strokeWidth = max(3f, stroke * 0.6f)
-                }
-                val box = selectionRect(annotation, width, height)
-                canvas.drawRect(box, highlight)
-                val handle = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = Color.parseColor("#F97316")
+            if (erasures.isNotEmpty()) {
+                val clear = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
                     style = Paint.Style.FILL
                 }
-                canvas.drawCircle(box.right, box.bottom, max(10f, width / 80f), handle)
+                erasures.forEach { erase ->
+                    canvas.drawCircle(erase.x * width, erase.y * height, erase.radius * width, clear)
+                }
+                canvas.restore()
+            }
+            if (annotation.id == selectedId) {
+                drawSelection(canvas, annotation, width, height, stroke)
+            }
+        }
+    }
+
+    private fun drawSelection(
+        canvas: Canvas,
+        annotation: MarkupAnnotation,
+        width: Float,
+        height: Float,
+        stroke: Float,
+    ) {
+        val highlight = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#F97316")
+            style = Paint.Style.STROKE
+            strokeWidth = max(3f, stroke * 0.6f)
+        }
+        val box = selectionRect(annotation, width, height)
+        canvas.drawRect(box, highlight)
+        val handle = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#F97316")
+            style = Paint.Style.FILL
+        }
+        val radius = max(10f, width / 80f)
+        listOf(
+            box.left to box.top,
+            box.right to box.top,
+            box.left to box.bottom,
+            box.right to box.bottom,
+            box.right to (box.top + box.bottom) / 2f,
+            box.left to (box.top + box.bottom) / 2f,
+            (box.left + box.right) / 2f to box.top,
+            (box.left + box.right) / 2f to box.bottom,
+        ).forEach { (x, y) -> canvas.drawCircle(x, y, radius, handle) }
+        if (annotation is MarkupAnnotation.Arrow) {
+            canvas.drawCircle(annotation.startX * width, annotation.startY * height, radius, handle)
+            canvas.drawCircle(annotation.endX * width, annotation.endY * height, radius, handle)
+        }
+        val deleteX = box.right
+        val deleteY = box.top - radius * 2.2f
+        val deleteFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#E53935")
+            style = Paint.Style.FILL
+        }
+        canvas.drawCircle(deleteX, deleteY, radius * 1.15f, deleteFill)
+        val cross = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            style = Paint.Style.STROKE
+            strokeWidth = max(2.5f, radius * 0.28f)
+            strokeCap = Paint.Cap.ROUND
+        }
+        val arm = radius * 0.45f
+        canvas.drawLine(deleteX - arm, deleteY - arm, deleteX + arm, deleteY + arm, cross)
+        canvas.drawLine(deleteX + arm, deleteY - arm, deleteX - arm, deleteY + arm, cross)
+    }
+
+    private fun putErasures(obj: JSONObject, erasures: List<MarkupErase>) {
+        if (erasures.isEmpty()) return
+        val array = JSONArray()
+        erasures.forEach { erase ->
+            array.put(
+                JSONObject()
+                    .put("x", erase.x.toDouble())
+                    .put("y", erase.y.toDouble())
+                    .put("radius", erase.radius.toDouble()),
+            )
+        }
+        obj.put("erasures", array)
+    }
+
+    private fun readErasures(obj: JSONObject): List<MarkupErase> {
+        if (!obj.has("erasures")) return emptyList()
+        val array = obj.optJSONArray("erasures") ?: return emptyList()
+        return buildList {
+            for (i in 0 until array.length()) {
+                val erase = array.getJSONObject(i)
+                add(
+                    MarkupErase(
+                        erase.getDouble("x").toFloat(),
+                        erase.getDouble("y").toFloat(),
+                        erase.optDouble("radius", MarkupEraser.DEFAULT_RADIUS.toDouble()).toFloat(),
+                    ),
+                )
             }
         }
     }

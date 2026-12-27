@@ -3,7 +3,12 @@ package com.fieldpunch.app.ui
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CheckboxDefaults
@@ -43,6 +48,7 @@ fun JobsiteScaffold(
         modifier = modifier,
         containerColor = JobsiteColors.Canvas,
         contentColor = JobsiteColors.OnCanvas,
+        contentWindowInsets = WindowInsets.safeDrawing,
         topBar = topBar,
         floatingActionButton = floatingActionButton,
         snackbarHost = snackbarHost,
@@ -61,6 +67,7 @@ fun JobsiteTopAppBar(
         title = title,
         navigationIcon = navigationIcon,
         actions = actions,
+        windowInsets = WindowInsets.statusBars.union(WindowInsets.displayCutout),
         colors = TopAppBarDefaults.topAppBarColors(
             containerColor = JobsiteColors.Canvas,
             scrolledContainerColor = JobsiteColors.Canvas,

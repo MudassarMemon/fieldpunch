@@ -10,14 +10,19 @@ import com.fieldpunch.app.data.files.PhotoStorage
 import com.fieldpunch.app.data.markup.MarkupAnnotation
 import com.fieldpunch.app.data.markup.MarkupBackgrounds
 import com.fieldpunch.app.data.markup.MarkupColors
+import com.fieldpunch.app.data.markup.MarkupAction
 import com.fieldpunch.app.data.markup.MarkupEditor
+import com.fieldpunch.app.data.markup.MarkupEraser
 import com.fieldpunch.app.data.markup.MarkupFonts
+import com.fieldpunch.app.data.markup.MarkupHandle
 import com.fieldpunch.app.data.markup.MarkupHistory
+import com.fieldpunch.app.data.markup.MarkupInteraction
 import com.fieldpunch.app.data.markup.MarkupPoint
 import com.fieldpunch.app.data.markup.MarkupShape
 import com.fieldpunch.app.data.markup.MarkupStroke
 import com.fieldpunch.app.data.markup.MarkupText
 import com.fieldpunch.app.data.markup.MarkupTool
+import com.fieldpunch.app.data.markup.MarkupTools
 import com.fieldpunch.app.data.markup.PhotoMarkup
 import com.fieldpunch.app.data.repo.FieldPunchRepository
 import kotlinx.coroutines.Dispatchers
@@ -37,6 +42,7 @@ data class PhotoMarkupUi(
     val shape: MarkupShape = MarkupShape.CIRCLE,
     val color: Int = MarkupColors.red,
     val strokeWidth: Float = MarkupStroke.PRESETS[1].second,
+    val eraserRadius: Float = MarkupEraser.DEFAULT_RADIUS,
     val selectedId: String? = null,
     val editingTextId: String? = null,
     val textDraft: String = "",
@@ -81,17 +87,17 @@ class PhotoMarkupViewModel(
 
     fun toggleTool(tool: MarkupTool) {
         _ui.update { state ->
-            if (state.tool == tool && state.optionsOpen) {
-                state.copy(tool = null, optionsOpen = false, selectedId = if (tool == MarkupTool.MOVE) null else state.selectedId)
-            } else {
-                state.copy(
-                    tool = tool,
-                    optionsOpen = true,
-                    selectedId = if (tool == MarkupTool.MOVE) state.selectedId else null,
-                    editingTextId = null,
-                )
-            }
+            val (nextTool, optionsOpen) = MarkupTools.toggle(state.tool, state.optionsOpen, tool)
+            state.copy(
+                tool = nextTool,
+                optionsOpen = optionsOpen,
+                editingTextId = if (nextTool == MarkupTool.ERASER || nextTool == MarkupTool.PAN) null else state.editingTextId,
+            )
         }
+    }
+
+    fun setEraserRadius(radius: Float) = _ui.update {
+        it.copy(eraserRadius = radius.coerceIn(MarkupEraser.MIN_RADIUS, MarkupEraser.MAX_RADIUS))
     }
 
     fun setShape(shape: MarkupShape) = _ui.update { it.copy(shape = shape) }
@@ -109,7 +115,7 @@ class PhotoMarkupViewModel(
     fun setStrokeWidth(strokeWidth: Float) {
         val state = _ui.value
         val selected = state.annotations.firstOrNull { it.id == state.selectedId }
-        if (selected != null && selected !is MarkupAnnotation.TextCallout && state.tool == MarkupTool.MOVE) {
+        if (selected != null && selected !is MarkupAnnotation.TextCallout) {
             commit(
                 MarkupEditor.replace(state.annotations, MarkupEditor.withStroke(selected, strokeWidth)),
                 state.copy(strokeWidth = strokeWidth),
@@ -195,59 +201,21 @@ class PhotoMarkupViewModel(
         val state = _ui.value
         val imageWidth = state.image?.width?.toFloat() ?: 1000f
         val imageHeight = state.image?.height?.toFloat() ?: 1000f
-        when (state.tool) {
-            MarkupTool.ERASER -> {
-                val next = MarkupEditor.eraseAt(state.annotations, x, y, imageWidth = imageWidth, imageHeight = imageHeight)
-                if (next != state.annotations) {
-                    history.commit(next)
-                    publish(next, selectedId = null)
-                }
+        val selected = state.annotations.firstOrNull { it.id == state.selectedId }
+        val handle = selected?.let {
+            MarkupEditor.handleAt(it, x, y, imageWidth = imageWidth, imageHeight = imageHeight)
+        }
+        val hit = MarkupEditor.hitTest(state.annotations, x, y, imageWidth = imageWidth, imageHeight = imageHeight)
+        when (MarkupInteraction.action(state.tool, hit?.id, state.selectedId, handle, dragged = false)) {
+            MarkupAction.ERASE -> eraseAt(x, y)
+            MarkupAction.DELETE -> deleteSelected()
+            MarkupAction.SELECT -> select(hit ?: selected)
+            MarkupAction.EDIT_TEXT -> {
+                val text = (hit as? MarkupAnnotation.TextCallout) ?: (selected as? MarkupAnnotation.TextCallout)
+                if (text != null) startEditing(text)
             }
-            MarkupTool.MOVE -> {
-                val hit = MarkupEditor.hitTest(state.annotations, x, y, imageWidth = imageWidth, imageHeight = imageHeight)
-                if (hit is MarkupAnnotation.TextCallout) {
-                    _ui.update {
-                        it.copy(
-                            selectedId = hit.id,
-                            textScale = hit.scale,
-                            textFont = hit.font,
-                            textBold = hit.bold,
-                            textItalic = hit.italic,
-                            textUnderline = hit.underline,
-                            textBackground = hit.backgroundColor,
-                            color = hit.color,
-                        )
-                    }
-                } else {
-                    _ui.update { it.copy(selectedId = hit?.id, editingTextId = null) }
-                }
-            }
-            MarkupTool.TEXT -> {
-                val hit = MarkupEditor.hitTest(state.annotations, x, y, imageWidth = imageWidth, imageHeight = imageHeight)
-                if (hit is MarkupAnnotation.TextCallout) {
-                    startEditing(hit)
-                    return
-                }
-                val annotation = MarkupAnnotation.TextCallout(
-                    color = state.color,
-                    x = x,
-                    y = y,
-                    text = "Text",
-                    scale = state.textScale,
-                    backgroundColor = state.textBackground,
-                    bold = state.textBold,
-                    italic = state.textItalic,
-                    underline = state.textUnderline,
-                    font = state.textFont,
-                )
-                history.commit(state.annotations + annotation)
-                publish(
-                    history.current,
-                    selectedId = annotation.id,
-                    editingTextId = annotation.id,
-                    textDraft = "Text",
-                )
-            }
+            MarkupAction.PLACE_TEXT -> placeText(x, y)
+            MarkupAction.DESELECT -> deselect()
             else -> Unit
         }
     }
@@ -256,10 +224,77 @@ class PhotoMarkupViewModel(
         val state = _ui.value
         val imageWidth = state.image?.width?.toFloat() ?: 1000f
         val imageHeight = state.image?.height?.toFloat() ?: 1000f
-        val next = MarkupEditor.eraseAt(state.annotations, x, y, imageWidth = imageWidth, imageHeight = imageHeight)
+        val next = MarkupEditor.eraseAt(
+            state.annotations,
+            x,
+            y,
+            radius = state.eraserRadius,
+            imageWidth = imageWidth,
+            imageHeight = imageHeight,
+        )
         if (next != state.annotations) {
             _ui.update { it.copy(annotations = next, selectedId = null, dirty = next != baseline) }
         }
+    }
+
+    fun select(annotation: MarkupAnnotation?) {
+        if (annotation == null) {
+            deselect()
+            return
+        }
+        if (annotation is MarkupAnnotation.TextCallout) {
+            _ui.update {
+                it.copy(
+                    selectedId = annotation.id,
+                    textScale = annotation.scale,
+                    textFont = annotation.font,
+                    textBold = annotation.bold,
+                    textItalic = annotation.italic,
+                    textUnderline = annotation.underline,
+                    textBackground = annotation.backgroundColor,
+                    color = annotation.color,
+                    editingTextId = if (it.editingTextId == annotation.id) it.editingTextId else null,
+                )
+            }
+        } else {
+            if (_ui.value.editingTextId != null) commitTextEdit()
+            _ui.update { it.copy(selectedId = annotation.id, editingTextId = null, color = annotation.color) }
+        }
+    }
+
+    fun deselect() {
+        if (_ui.value.editingTextId != null) commitTextEdit()
+        _ui.update { it.copy(selectedId = null, editingTextId = null) }
+    }
+
+    fun placeText(x: Float, y: Float) {
+        val state = _ui.value
+        val annotation = MarkupAnnotation.TextCallout(
+            color = state.color,
+            x = x,
+            y = y,
+            text = "Text",
+            scale = state.textScale,
+            backgroundColor = state.textBackground,
+            bold = state.textBold,
+            italic = state.textItalic,
+            underline = state.textUnderline,
+            font = state.textFont,
+        )
+        history.commit(state.annotations + annotation)
+        publish(
+            history.current,
+            selectedId = annotation.id,
+            editingTextId = annotation.id,
+            textDraft = "Text",
+        )
+    }
+
+    fun updateTextDraft(text: String) {
+        val editingId = _ui.value.editingTextId ?: return
+        val current = _ui.value.annotations.firstOrNull { it.id == editingId } as? MarkupAnnotation.TextCallout ?: return
+        val next = MarkupEditor.replace(_ui.value.annotations, current.copy(text = text.ifBlank { " " }))
+        _ui.update { it.copy(annotations = next, textDraft = text, dirty = next != baseline) }
     }
 
     fun startEditing(annotation: MarkupAnnotation.TextCallout) {
@@ -312,9 +347,18 @@ class PhotoMarkupViewModel(
     fun decreaseScale() = scaleSelected(0.87f)
 
     fun resizeSelected(handleX: Float, handleY: Float) {
+        resizeSelectedHandle(MarkupHandle.BOTTOM_RIGHT, handleX, handleY)
+    }
+
+    fun resizeSelectedHandle(handle: MarkupHandle, handleX: Float, handleY: Float) {
         val selectedId = _ui.value.selectedId ?: return
         val current = _ui.value.annotations.firstOrNull { it.id == selectedId } ?: return
-        val next = MarkupEditor.replace(_ui.value.annotations, MarkupEditor.resize(current, handleX, handleY))
+        val imageWidth = _ui.value.image?.width?.toFloat() ?: 1000f
+        val imageHeight = _ui.value.image?.height?.toFloat() ?: 1000f
+        val next = MarkupEditor.replace(
+            _ui.value.annotations,
+            MarkupEditor.resizeHandle(current, handle, handleX, handleY, imageWidth, imageHeight),
+        )
         _ui.update { it.copy(annotations = next, dirty = next != baseline) }
     }
 

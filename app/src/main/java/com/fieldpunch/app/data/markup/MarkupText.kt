@@ -8,6 +8,7 @@ import android.text.StaticLayout
 import android.text.TextPaint
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 object MarkupText {
     val SCALE_STEPS = floatArrayOf(0.7f, 0.85f, 1.0f, 1.25f, 1.55f, 1.9f, 2.3f, 2.8f)
@@ -23,9 +24,22 @@ object MarkupText {
     fun fontSizePx(imageHeight: Float, scale: Float): Float =
         (imageHeight * 0.042f * scale).coerceAtLeast(14f)
 
+    fun sizePt(scale: Float): Int = (scale * 16f).roundToInt().coerceAtLeast(1)
+
     fun maxTextWidthPx(imageWidth: Float, x: Float): Float {
         val remaining = (1f - x.coerceIn(0f, 0.92f)) * imageWidth
-        return min(imageWidth * 0.78f, remaining).coerceAtLeast(imageWidth * 0.22f)
+        return min(imageWidth * 0.72f, remaining).coerceAtLeast(imageWidth * 0.18f)
+    }
+
+    fun boxWidthPx(annotation: MarkupAnnotation.TextCallout, imageWidth: Float, imageHeight: Float): Float {
+        val paint = paint(annotation, imageHeight)
+        val padding = paint.textSize * 0.35f
+        val maxWidth = maxTextWidthPx(imageWidth, annotation.x)
+        if (annotation.boxWidth > 0f) {
+            return (annotation.boxWidth * imageWidth).coerceIn(imageWidth * 0.12f, imageWidth * 0.92f)
+        }
+        val measured = paint.measureText(annotation.text.ifBlank { "Text" }) + padding * 2f
+        return measured.coerceIn(imageWidth * 0.12f, maxWidth)
     }
 
     fun paint(annotation: MarkupAnnotation.TextCallout, imageHeight: Float): TextPaint {
@@ -40,7 +54,7 @@ object MarkupText {
     fun layout(annotation: MarkupAnnotation.TextCallout, imageWidth: Float, imageHeight: Float): StaticLayout {
         val paint = paint(annotation, imageHeight)
         val padding = paint.textSize * 0.35f
-        val maxWidth = (maxTextWidthPx(imageWidth, annotation.x) - padding * 2f).toInt().coerceAtLeast(24)
+        val maxWidth = (boxWidthPx(annotation, imageWidth, imageHeight) - padding * 2f).toInt().coerceAtLeast(24)
         return StaticLayout.Builder
             .obtain(annotation.text.ifBlank { " " }, 0, annotation.text.ifBlank { " " }.length, paint, maxWidth)
             .setAlignment(Layout.Alignment.ALIGN_NORMAL)
@@ -55,10 +69,15 @@ object MarkupText {
         val layout = layout(annotation, imageWidth, imageHeight)
         val left = annotation.x * imageWidth
         val top = annotation.y * imageHeight
+        val width = if (annotation.boxWidth > 0f) {
+            boxWidthPx(annotation, imageWidth, imageHeight)
+        } else {
+            layout.width + padding * 2f
+        }
         return RectF(
             left,
             top,
-            left + layout.width + padding * 2f,
+            left + width,
             top + layout.height + padding * 2f,
         )
     }

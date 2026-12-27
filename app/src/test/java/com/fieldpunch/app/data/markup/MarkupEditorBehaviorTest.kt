@@ -57,18 +57,135 @@ class MarkupEditorBehaviorTest {
     }
 
     @Test
-    fun eraserRemovesTappedOrDraggedElementsAndLeavesOthers() {
+    fun eraserRemovesOnlyTheBrushedPartAndLeavesOtherMarkup() {
         val keep = MarkupAnnotation.Rect(MarkupColors.blue, 0.7f, 0.7f, 0.9f, 0.9f, id = "keep")
-        val erase = MarkupAnnotation.Freehand(
+        val drawing = MarkupAnnotation.Freehand(
             MarkupColors.red,
             listOf(MarkupPoint(0.1f, 0.1f), MarkupPoint(0.3f, 0.12f), MarkupPoint(0.35f, 0.3f)),
             id = "erase",
         )
-        val afterTap = MarkupEditor.eraseAt(listOf(erase, keep), 0.3f, 0.12f)
-        assertThat(afterTap.map { it.id }).containsExactly("keep")
+        val afterTap = MarkupEditor.eraseAt(listOf(drawing, keep), 0.3f, 0.12f, radius = 0.03f)
+        assertThat(afterTap.map { it.id }).containsExactly("erase", "keep").inOrder()
+        val erased = afterTap.first { it.id == "erase" } as MarkupAnnotation.Freehand
+        assertThat(erased.erasures).isNotEmpty()
+        assertThat((afterTap.first { it.id == "keep" } as MarkupAnnotation.Rect).erasures).isEmpty()
 
-        val afterMiss = MarkupEditor.eraseAt(listOf(erase, keep), 0.95f, 0.05f)
+        val afterMiss = MarkupEditor.eraseAt(listOf(drawing, keep), 0.95f, 0.05f)
         assertThat(afterMiss.map { it.id }).containsExactly("erase", "keep")
+        assertThat((afterMiss.first() as MarkupAnnotation.Freehand).erasures).isEmpty()
+    }
+
+    @Test
+    fun partialErasePersistsMovesResizesAndShowsInTheFlattenedImage() {
+        val line = MarkupAnnotation.Freehand(
+            MarkupColors.red,
+            listOf(MarkupPoint(0.1f, 0.5f), MarkupPoint(0.9f, 0.5f)),
+            strokeWidth = 0.02f,
+            id = "line",
+        )
+        val erased = MarkupEditor.eraseAt(listOf(line), 0.5f, 0.5f, radius = 0.06f).single() as MarkupAnnotation.Freehand
+        assertThat(erased.erasures).hasSize(1)
+
+        val decoded = PhotoMarkup.decode(PhotoMarkup.encode(listOf(erased))).single() as MarkupAnnotation.Freehand
+        assertThat(decoded.erasures).hasSize(1)
+        assertThat(decoded.erasures.first().x).isWithin(0.0001f).of(0.5f)
+
+        val moved = MarkupEditor.move(decoded, 0.1f, 0.05f) as MarkupAnnotation.Freehand
+        assertThat(moved.erasures.first().x).isWithin(0.0001f).of(0.6f)
+        assertThat(moved.erasures.first().y).isWithin(0.0001f).of(0.55f)
+
+        val resized = MarkupEditor.resize(moved, 1.0f, 0.8f) as MarkupAnnotation.Freehand
+        assertThat(resized.erasures).hasSize(1)
+        assertThat(resized.erasures.first().x).isGreaterThan(moved.erasures.first().x)
+
+        val source = Bitmap.createBitmap(200, 200, Bitmap.Config.ARGB_8888)
+        source.eraseColor(Color.WHITE)
+        val intact = PhotoMarkup.flatten(source, listOf(line))
+        val punched = PhotoMarkup.flatten(source, listOf(erased))
+        assertThat(intact.getPixel(100, 100)).isNotEqualTo(Color.WHITE)
+        assertThat(punched.getPixel(100, 100)).isEqualTo(Color.WHITE)
+        assertThat(punched.getPixel(30, 100)).isNotEqualTo(Color.WHITE)
+        source.recycle()
+        intact.recycle()
+        punched.recycle()
+    }
+
+    @Test
+    fun textBrushEraseKeepsTheBoxAndIsUndoable() {
+        val history = MarkupHistory()
+        val text = MarkupAnnotation.TextCallout(MarkupColors.white, 0.1f, 0.1f, "Rework flashing", id = "note")
+        history.reset(listOf(text))
+        val erased = MarkupEditor.eraseAt(listOf(text), 0.18f, 0.14f, radius = 0.04f)
+        history.commit(erased)
+        val callout = erased.single() as MarkupAnnotation.TextCallout
+        assertThat(callout.text).isEqualTo("Rework flashing")
+        assertThat(callout.erasures).isNotEmpty()
+        assertThat(history.undo()!!.single().let { (it as MarkupAnnotation.TextCallout).erasures }).isEmpty()
+    }
+
+    @Test
+    fun selectionWorksWithoutAMoveToolAndPanIsFirst() {
+        assertThat(MarkupTool.entries.map { it.name }).containsExactly("PAN", "DRAW", "SHAPES", "TEXT", "ERASER").inOrder()
+        assertThat(MarkupTools.toggle(MarkupTool.DRAW, true, MarkupTool.DRAW)).isEqualTo(MarkupTool.DRAW to false)
+        assertThat(MarkupTools.toggle(MarkupTool.DRAW, false, MarkupTool.DRAW)).isEqualTo(MarkupTool.DRAW to true)
+
+        assertThat(MarkupInteraction.action(null, "a", null, null, dragged = false)).isEqualTo(MarkupAction.SELECT)
+        assertThat(MarkupInteraction.action(null, null, "a", null, dragged = false)).isEqualTo(MarkupAction.DESELECT)
+        assertThat(MarkupInteraction.action(MarkupTool.DRAW, "a", null, null, dragged = true)).isEqualTo(MarkupAction.DRAW)
+        assertThat(MarkupInteraction.action(MarkupTool.DRAW, "a", null, null, dragged = false)).isEqualTo(MarkupAction.SELECT)
+        assertThat(MarkupInteraction.action(MarkupTool.SHAPES, "a", "a", MarkupHandle.BODY, dragged = true)).isEqualTo(MarkupAction.MOVE)
+        assertThat(MarkupInteraction.action(MarkupTool.SHAPES, null, null, null, dragged = true)).isEqualTo(MarkupAction.PLACE_SHAPE)
+        assertThat(MarkupInteraction.action(MarkupTool.TEXT, "t", "t", MarkupHandle.BODY, dragged = false)).isEqualTo(MarkupAction.EDIT_TEXT)
+        assertThat(MarkupInteraction.action(MarkupTool.ERASER, "a", "a", null, dragged = true)).isEqualTo(MarkupAction.ERASE)
+        assertThat(MarkupInteraction.action(MarkupTool.PAN, "a", null, null, dragged = true)).isEqualTo(MarkupAction.PAN)
+        assertThat(MarkupInteraction.action(MarkupTool.PAN, "a", null, null, dragged = false)).isEqualTo(MarkupAction.SELECT)
+        assertThat(MarkupInteraction.action(null, "a", "a", MarkupHandle.DELETE, dragged = false)).isEqualTo(MarkupAction.DELETE)
+    }
+
+    @Test
+    fun selectedMarkupExposesResizeHandlesArrowEndsAndDelete() {
+        val rect = MarkupAnnotation.Rect(MarkupColors.yellow, 0.2f, 0.2f, 0.5f, 0.5f, id = "rect")
+        assertThat(MarkupEditor.handleAt(rect, 0.5f, 0.5f)).isEqualTo(MarkupHandle.BOTTOM_RIGHT)
+        assertThat(MarkupEditor.handleAt(rect, 0.2f, 0.2f)).isEqualTo(MarkupHandle.TOP_LEFT)
+        assertThat(MarkupEditor.handleAt(rect, 0.5f, 0.137f)).isEqualTo(MarkupHandle.DELETE)
+
+        val resized = MarkupEditor.resizeHandle(rect, MarkupHandle.BOTTOM_RIGHT, 0.8f, 0.7f) as MarkupAnnotation.Rect
+        assertThat(resized.right).isWithin(0.0001f).of(0.8f)
+        assertThat(resized.bottom).isWithin(0.0001f).of(0.7f)
+
+        val arrow = MarkupAnnotation.Arrow(MarkupColors.blue, 0.1f, 0.8f, 0.7f, 0.2f, id = "arrow")
+        assertThat(MarkupEditor.handleAt(arrow, 0.1f, 0.8f)).isEqualTo(MarkupHandle.START)
+        assertThat(MarkupEditor.handleAt(arrow, 0.7f, 0.2f)).isEqualTo(MarkupHandle.END)
+        val movedEnd = MarkupEditor.resizeHandle(arrow, MarkupHandle.END, 0.9f, 0.3f) as MarkupAnnotation.Arrow
+        assertThat(movedEnd.endX).isWithin(0.0001f).of(0.9f)
+        assertThat(movedEnd.startX).isWithin(0.0001f).of(0.1f)
+    }
+
+    @Test
+    fun textBoxFitsTypedTextWrapsAndReflowsWhenWidthChanges() {
+        val short = MarkupAnnotation.TextCallout(MarkupColors.white, 0.1f, 0.1f, "Hi", id = "short")
+        val longer = short.copy(text = "Longer note", id = "longer")
+        val shortBounds = MarkupText.boundsPx(short, 400f, 400f)
+        val longerBounds = MarkupText.boundsPx(longer, 400f, 400f)
+        assertThat(longerBounds.width()).isGreaterThan(shortBounds.width())
+
+        val wrapping = MarkupAnnotation.TextCallout(
+            MarkupColors.white,
+            0.1f,
+            0.1f,
+            "Replace damaged closer and realign the door hardware before inspection",
+            id = "wrap",
+        )
+        assertThat(MarkupText.layout(wrapping, 320f, 480f).lineCount).isGreaterThan(1)
+
+        val narrow = wrapping.copy(boxWidth = 0.28f)
+        val wide = wrapping.copy(boxWidth = 0.62f)
+        assertThat(MarkupText.layout(narrow, 400f, 400f).lineCount)
+            .isGreaterThan(MarkupText.layout(wide, 400f, 400f).lineCount)
+        assertThat(MarkupText.boundsPx(narrow, 400f, 400f).width())
+            .isLessThan(MarkupText.boundsPx(wide, 400f, 400f).width())
+        assertThat(MarkupText.sizePt(1.0f)).isEqualTo(16)
+        assertThat(MarkupText.sizePt(1.5f)).isEqualTo(24)
     }
 
     @Test
