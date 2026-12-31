@@ -1,6 +1,7 @@
 package com.example.data
 
 import android.content.Context
+import androidx.room.withTransaction
 import com.example.markup.MarkupAnnotation
 import com.example.markup.encodeMarkup
 import com.example.markup.renderAnnotatedBitmap
@@ -22,10 +23,22 @@ class FieldPunchRepository(
 
     suspend fun purgeExpiredDeleted(now: Long = System.currentTimeMillis()) = withContext(Dispatchers.IO) {
         val cutoff = now - RECENTLY_DELETED_RETENTION_MS
-        val expired = db.punchItemDao().getExpiredDeleted(cutoff)
-        for (item in expired) {
-            permanentlyDeleteItem(item.id)
+        val pathsToDelete = db.withTransaction {
+            val expired = db.punchItemDao().getExpiredDeleted(cutoff)
+            val paths = mutableListOf<String>()
+            for (item in expired) {
+                val photos = db.photoDao().getByItem(item.id)
+                photos.forEach { photo ->
+                    paths.add(photo.displayPath)
+                    paths.add(photo.originalPath)
+                }
+                db.punchUpdateDao().deleteByItem(item.id)
+                db.photoDao().deleteByItem(item.id)
+                db.punchItemDao().deleteById(item.id)
+            }
+            paths
         }
+        pathsToDelete.forEach { photoStorage.deleteFileQuietly(it) }
     }
 
     suspend fun updateSettings(
@@ -83,35 +96,44 @@ class FieldPunchRepository(
         }
 
     suspend fun deleteProject(projectId: Long) = withContext(Dispatchers.IO) {
-        val project = db.projectDao().getById(projectId)
-        val projectPhotos = db.photoDao().getByProject(projectId)
-        projectPhotos.forEach { photo ->
-            photoStorage.deleteFileQuietly(photo.displayPath)
-            photoStorage.deleteFileQuietly(photo.originalPath)
+        val pathsToDelete = db.withTransaction {
+            val project = db.projectDao().getById(projectId)
+            val projectPhotos = db.photoDao().getByProject(projectId)
+            val paths = mutableListOf<String>()
+            projectPhotos.forEach { photo ->
+                paths.add(photo.displayPath)
+                paths.add(photo.originalPath)
+            }
+            project?.coverPath?.let { if (it.isNotBlank()) paths.add(it) }
+            db.punchUpdateDao().deleteByProject(projectId)
+            db.photoDao().deleteByProject(projectId)
+            db.punchItemDao().deleteByProject(projectId)
+            db.projectDao().deleteById(projectId)
+            paths
         }
-        photoStorage.deleteFileQuietly(project?.coverPath)
-        db.punchUpdateDao().deleteByProject(projectId)
-        db.photoDao().deleteByProject(projectId)
-        db.punchItemDao().deleteByProject(projectId)
-        db.projectDao().deleteById(projectId)
+        pathsToDelete.forEach { photoStorage.deleteFileQuietly(it) }
     }
 
     suspend fun addProjectTrade(projectId: Long, rawName: String): String = withContext(Dispatchers.IO) {
         val cleaned = sanitizeTagName(rawName)
         if (cleaned.isEmpty()) return@withContext ""
-        val project = db.projectDao().getById(projectId) ?: return@withContext cleaned
-        val next = normalizeTagNames(project.trades + cleaned, fallback = "General")
-        db.projectDao().update(project.copy(trades = next, updatedAt = System.currentTimeMillis()))
-        cleaned
+        db.withTransaction {
+            val project = db.projectDao().getById(projectId) ?: return@withTransaction cleaned
+            val next = normalizeTagNames(project.trades + cleaned, fallback = "General")
+            db.projectDao().update(project.copy(trades = next, updatedAt = System.currentTimeMillis()))
+            cleaned
+        }
     }
 
     suspend fun addProjectSubcontractor(projectId: Long, rawName: String): String = withContext(Dispatchers.IO) {
         val cleaned = sanitizeTagName(rawName)
         if (cleaned.isEmpty()) return@withContext ""
-        val project = db.projectDao().getById(projectId) ?: return@withContext cleaned
-        val next = normalizeTagNames(project.subcontractors + cleaned)
-        db.projectDao().update(project.copy(subcontractors = next, updatedAt = System.currentTimeMillis()))
-        cleaned
+        db.withTransaction {
+            val project = db.projectDao().getById(projectId) ?: return@withTransaction cleaned
+            val next = normalizeTagNames(project.subcontractors + cleaned)
+            db.projectDao().update(project.copy(subcontractors = next, updatedAt = System.currentTimeMillis()))
+            cleaned
+        }
     }
 
     suspend fun createItem(
@@ -127,60 +149,62 @@ class FieldPunchRepository(
         sessionPhotos: List<SessionPhoto> = emptyList(),
         now: Long = System.currentTimeMillis(),
     ): Long = withContext(Dispatchers.IO) {
-        val project = db.projectDao().getById(projectId) ?: error("Project not found")
-        val resolvedTrades = normalizeTagNames(trades, fallback = "General")
-        val resolvedSubs = normalizeTagNames(subcontractors)
-        val itemNumber = project.nextItemNumber
-        val item = PunchItemEntity(
-            projectId = projectId,
-            itemNumber = itemNumber,
-            title = title.trim(),
-            location = location.trim(),
-            trade = resolvedTrades.joinToString(", "),
-            trades = resolvedTrades,
-            priority = priority,
-            status = status,
-            assignee = resolvedSubs.joinToString(", "),
-            subcontractors = resolvedSubs.map { PunchItemSubcontractor(it, false, null) },
-            dueDateIso = dueDateIso?.ifBlank { null },
-            notes = notes.trim(),
-            createdAt = now,
-            updatedAt = now,
-            deletedAt = null,
-        )
-        val itemId = db.punchItemDao().insert(item)
-        db.projectDao().update(
-            project.copy(
-                nextItemNumber = itemNumber + 1,
-                trades = normalizeTagNames(project.trades + resolvedTrades, fallback = "General"),
-                subcontractors = normalizeTagNames(project.subcontractors + resolvedSubs),
+        db.withTransaction {
+            val project = db.projectDao().getById(projectId) ?: error("Project not found")
+            val resolvedTrades = normalizeTagNames(trades, fallback = "General")
+            val resolvedSubs = normalizeTagNames(subcontractors)
+            val itemNumber = project.nextItemNumber
+            val item = PunchItemEntity(
+                projectId = projectId,
+                itemNumber = itemNumber,
+                title = title.trim(),
+                location = location.trim(),
+                trade = resolvedTrades.joinToString(", "),
+                trades = resolvedTrades,
+                priority = priority,
+                status = status,
+                assignee = resolvedSubs.joinToString(", "),
+                subcontractors = resolvedSubs.map { PunchItemSubcontractor(it, false, null) },
+                dueDateIso = dueDateIso?.ifBlank { null },
+                notes = notes.trim(),
+                createdAt = now,
                 updatedAt = now,
+                deletedAt = null,
             )
-        )
-        sessionPhotos.forEachIndexed { idx, sp ->
-            db.photoDao().insert(
-                PhotoEntity(
-                    projectId = projectId,
-                    punchItemId = itemId,
-                    updateId = null,
-                    displayPath = sp.displayPath,
-                    originalPath = sp.originalPath,
-                    tag = sp.tag,
-                    caption = sp.caption,
-                    sortOrder = idx,
-                    createdAt = now,
-                    capturedAtMillis = sp.metadata.capturedAtMillis,
-                    latitude = sp.metadata.latitude,
-                    longitude = sp.metadata.longitude,
-                    compassHeadingDegrees = sp.metadata.compassHeadingDegrees,
-                    markupJson = sp.markupJson,
+            val itemId = db.punchItemDao().insert(item)
+            db.projectDao().update(
+                project.copy(
+                    nextItemNumber = itemNumber + 1,
+                    trades = normalizeTagNames(project.trades + resolvedTrades, fallback = "General"),
+                    subcontractors = normalizeTagNames(project.subcontractors + resolvedSubs),
+                    updatedAt = now,
                 )
             )
+            sessionPhotos.forEachIndexed { idx, sp ->
+                db.photoDao().insert(
+                    PhotoEntity(
+                        projectId = projectId,
+                        punchItemId = itemId,
+                        updateId = null,
+                        displayPath = sp.displayPath,
+                        originalPath = sp.originalPath,
+                        tag = sp.tag,
+                        caption = sp.caption,
+                        sortOrder = idx,
+                        createdAt = now,
+                        capturedAtMillis = sp.metadata.capturedAtMillis,
+                        latitude = sp.metadata.latitude,
+                        longitude = sp.metadata.longitude,
+                        compassHeadingDegrees = sp.metadata.compassHeadingDegrees,
+                        markupJson = sp.markupJson,
+                    )
+                )
+            }
+            itemId
         }
-        itemId
     }
 
-    suspend fun updateItem(
+    private suspend fun updateItemLocked(
         itemId: Long,
         title: String,
         location: String,
@@ -190,9 +214,10 @@ class FieldPunchRepository(
         status: PunchStatus,
         dueDateIso: String?,
         notes: String,
-        now: Long = System.currentTimeMillis(),
-    ) = withContext(Dispatchers.IO) {
-        val existing = db.punchItemDao().getById(itemId) ?: return@withContext
+        author: String,
+        now: Long,
+    ) {
+        val existing = db.punchItemDao().getById(itemId) ?: return
         val resolvedTrades = normalizeTagNames(trades, fallback = "General")
         val resolvedSubs = normalizeTagNames(subcontractors)
         val existingSubMap = existing.subcontractors.associateBy { it.subcontractorName }
@@ -221,7 +246,6 @@ class FieldPunchRepository(
             dueDateIso = dueDateIso?.ifBlank { null },
             notes = notes.trim(),
         )
-        val author = authorName()
         val diffs = diffPunchEdit(before, after)
         for (body in diffs) {
             db.punchUpdateDao().insert(
@@ -278,6 +302,36 @@ class FieldPunchRepository(
         }
     }
 
+    suspend fun updateItem(
+        itemId: Long,
+        title: String,
+        location: String,
+        trades: List<String>,
+        subcontractors: List<String>,
+        priority: PunchPriority,
+        status: PunchStatus,
+        dueDateIso: String?,
+        notes: String,
+        now: Long = System.currentTimeMillis(),
+    ) = withContext(Dispatchers.IO) {
+        val author = authorName()
+        db.withTransaction {
+            updateItemLocked(
+                itemId = itemId,
+                title = title,
+                location = location,
+                trades = trades,
+                subcontractors = subcontractors,
+                priority = priority,
+                status = status,
+                dueDateIso = dueDateIso,
+                notes = notes,
+                author = author,
+                now = now,
+            )
+        }
+    }
+
     suspend fun bulkUpdateItems(
         itemIds: List<Long>,
         location: String? = null,
@@ -289,39 +343,46 @@ class FieldPunchRepository(
         updateDueDate: Boolean = false,
     ) = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
-        for (id in itemIds.distinct()) {
-            val existing = db.punchItemDao().getById(id) ?: continue
-            if (existing.deletedAt != null) continue
-            updateItem(
-                itemId = id,
-                title = existing.title.ifBlank { "Untitled draft" },
-                location = location ?: existing.location,
-                trades = trades ?: existing.trades,
-                subcontractors = subcontractors ?: existing.subcontractors.map { it.subcontractorName },
-                priority = priority ?: existing.priority,
-                status = status ?: existing.status,
-                dueDateIso = if (updateDueDate) dueDateIso else existing.dueDateIso,
-                notes = existing.notes,
-                now = now,
-            )
+        val author = authorName()
+        db.withTransaction {
+            for (id in itemIds.distinct()) {
+                val existing = db.punchItemDao().getById(id) ?: continue
+                if (existing.deletedAt != null) continue
+                updateItemLocked(
+                    itemId = id,
+                    title = existing.title.ifBlank { "Untitled draft" },
+                    location = location ?: existing.location,
+                    trades = trades ?: existing.trades,
+                    subcontractors = subcontractors ?: existing.subcontractors.map { it.subcontractorName },
+                    priority = priority ?: existing.priority,
+                    status = status ?: existing.status,
+                    dueDateIso = if (updateDueDate) dueDateIso else existing.dueDateIso,
+                    notes = existing.notes,
+                    author = author,
+                    now = now,
+                )
+            }
         }
     }
 
     suspend fun cycleItemStatus(itemId: Long, now: Long = System.currentTimeMillis()) =
         withContext(Dispatchers.IO) {
-            val existing = db.punchItemDao().getById(itemId) ?: return@withContext
-            if (existing.deletedAt != null) return@withContext
-            val next = existing.status.next()
-            db.punchUpdateDao().insert(
-                PunchUpdateEntity(
-                    punchItemId = itemId,
-                    kind = UpdateKind.STATUS_CHANGE,
-                    body = "Status changed: ${existing.status.label} → ${next.label}",
-                    createdAt = now,
-                    authorName = authorName(),
+            val author = authorName()
+            db.withTransaction {
+                val existing = db.punchItemDao().getById(itemId) ?: return@withTransaction
+                if (existing.deletedAt != null) return@withTransaction
+                val next = existing.status.next()
+                db.punchUpdateDao().insert(
+                    PunchUpdateEntity(
+                        punchItemId = itemId,
+                        kind = UpdateKind.STATUS_CHANGE,
+                        body = "Status changed: ${existing.status.label} → ${next.label}",
+                        createdAt = now,
+                        authorName = author,
+                    )
                 )
-            )
-            db.punchItemDao().update(existing.copy(status = next, updatedAt = now))
+                db.punchItemDao().update(existing.copy(status = next, updatedAt = now))
+            }
         }
 
     suspend fun setSubcontractorCompleted(
@@ -330,87 +391,110 @@ class FieldPunchRepository(
         completed: Boolean,
         now: Long = System.currentTimeMillis(),
     ) = withContext(Dispatchers.IO) {
-        val existing = db.punchItemDao().getById(itemId) ?: return@withContext
-        val nextSubs = existing.subcontractors.map { sub ->
-            if (sub.subcontractorName == subcontractorName) {
-                sub.copy(isCompleted = completed, completedAt = if (completed) now else null)
-            } else {
-                sub
-            }
-        }
         val author = authorName()
-        db.punchUpdateDao().insert(
-            PunchUpdateEntity(
-                punchItemId = itemId,
-                kind = if (completed) UpdateKind.SUB_CHECKOFF else UpdateKind.SUB_REOPEN,
-                body = if (completed) "$subcontractorName marked completed" else "$subcontractorName reopened",
-                createdAt = now,
-                authorName = author,
-            )
-        )
-        var nextStatus = existing.status
-        val doneCount = nextSubs.count { it.isCompleted }
-        if (nextStatus != PunchStatus.DRAFT && nextStatus != PunchStatus.CLOSED && nextSubs.isNotEmpty()) {
-            if (doneCount in 1 until nextSubs.size && nextStatus != PunchStatus.IN_PROGRESS) {
-                db.punchUpdateDao().insert(
-                    PunchUpdateEntity(
-                        punchItemId = itemId,
-                        kind = UpdateKind.STATUS_CHANGE,
-                        body = "Status changed: ${nextStatus.label} → ${PunchStatus.IN_PROGRESS.label}",
-                        createdAt = now,
-                        authorName = author,
-                    )
-                )
-                nextStatus = PunchStatus.IN_PROGRESS
+        db.withTransaction {
+            val existing = db.punchItemDao().getById(itemId) ?: return@withTransaction
+            val nextSubs = existing.subcontractors.map { sub ->
+                if (sub.subcontractorName == subcontractorName) {
+                    sub.copy(isCompleted = completed, completedAt = if (completed) now else null)
+                } else {
+                    sub
+                }
             }
-        }
-        db.punchItemDao().update(
-            existing.copy(
-                subcontractors = nextSubs,
-                status = nextStatus,
-                updatedAt = now,
+            db.punchUpdateDao().insert(
+                PunchUpdateEntity(
+                    punchItemId = itemId,
+                    kind = if (completed) UpdateKind.SUB_CHECKOFF else UpdateKind.SUB_REOPEN,
+                    body = if (completed) "$subcontractorName marked completed" else "$subcontractorName reopened",
+                    createdAt = now,
+                    authorName = author,
+                )
             )
-        )
+            var nextStatus = existing.status
+            val doneCount = nextSubs.count { it.isCompleted }
+            if (nextStatus != PunchStatus.DRAFT && nextStatus != PunchStatus.CLOSED && nextSubs.isNotEmpty()) {
+                if (doneCount in 1 until nextSubs.size && nextStatus != PunchStatus.IN_PROGRESS) {
+                    db.punchUpdateDao().insert(
+                        PunchUpdateEntity(
+                            punchItemId = itemId,
+                            kind = UpdateKind.STATUS_CHANGE,
+                            body = "Status changed: ${nextStatus.label} → ${PunchStatus.IN_PROGRESS.label}",
+                            createdAt = now,
+                            authorName = author,
+                        )
+                    )
+                    nextStatus = PunchStatus.IN_PROGRESS
+                }
+            }
+            db.punchItemDao().update(
+                existing.copy(
+                    subcontractors = nextSubs,
+                    status = nextStatus,
+                    updatedAt = now,
+                )
+            )
+        }
     }
 
     suspend fun softDeleteItems(itemIds: List<Long>, now: Long = System.currentTimeMillis()): List<PunchItemEntity> =
         withContext(Dispatchers.IO) {
-            val deleted = mutableListOf<PunchItemEntity>()
-            for (id in itemIds.distinct()) {
-                val existing = db.punchItemDao().getById(id) ?: continue
-                if (existing.deletedAt == null) {
-                    val updated = existing.copy(deletedAt = now, updatedAt = now)
-                    db.punchItemDao().update(updated)
-                    deleted.add(updated)
+            db.withTransaction {
+                val deleted = mutableListOf<PunchItemEntity>()
+                for (id in itemIds.distinct()) {
+                    val existing = db.punchItemDao().getById(id) ?: continue
+                    if (existing.deletedAt == null) {
+                        val updated = existing.copy(deletedAt = now, updatedAt = now)
+                        db.punchItemDao().update(updated)
+                        deleted.add(updated)
+                    }
                 }
+                deleted
             }
-            deleted
         }
 
     suspend fun restoreItems(itemIds: List<Long>, now: Long = System.currentTimeMillis()) =
         withContext(Dispatchers.IO) {
-            for (id in itemIds.distinct()) {
-                val existing = db.punchItemDao().getById(id) ?: continue
-                db.punchItemDao().update(existing.copy(deletedAt = null, updatedAt = now))
+            db.withTransaction {
+                for (id in itemIds.distinct()) {
+                    val existing = db.punchItemDao().getById(id) ?: continue
+                    db.punchItemDao().update(existing.copy(deletedAt = null, updatedAt = now))
+                }
             }
         }
 
     suspend fun permanentlyDeleteItem(itemId: Long) = withContext(Dispatchers.IO) {
-        val photos = db.photoDao().getByItem(itemId)
-        photos.forEach { photo ->
-            photoStorage.deleteFileQuietly(photo.displayPath)
-            photoStorage.deleteFileQuietly(photo.originalPath)
+        val pathsToDelete = db.withTransaction {
+            val photos = db.photoDao().getByItem(itemId)
+            val paths = mutableListOf<String>()
+            photos.forEach { photo ->
+                paths.add(photo.displayPath)
+                paths.add(photo.originalPath)
+            }
+            db.punchUpdateDao().deleteByItem(itemId)
+            db.photoDao().deleteByItem(itemId)
+            db.punchItemDao().deleteById(itemId)
+            paths
         }
-        db.punchUpdateDao().deleteByItem(itemId)
-        db.photoDao().deleteByItem(itemId)
-        db.punchItemDao().deleteById(itemId)
+        pathsToDelete.forEach { photoStorage.deleteFileQuietly(it) }
     }
 
     suspend fun emptyRecentlyDeleted(projectId: Long) = withContext(Dispatchers.IO) {
-        val deleted = db.punchItemDao().getDeletedByProject(projectId)
-        for (item in deleted) {
-            permanentlyDeleteItem(item.id)
+        val pathsToDelete = db.withTransaction {
+            val deleted = db.punchItemDao().getDeletedByProject(projectId)
+            val paths = mutableListOf<String>()
+            for (item in deleted) {
+                val photos = db.photoDao().getByItem(item.id)
+                photos.forEach { photo ->
+                    paths.add(photo.displayPath)
+                    paths.add(photo.originalPath)
+                }
+                db.punchUpdateDao().deleteByItem(item.id)
+                db.photoDao().deleteByItem(item.id)
+                db.punchItemDao().deleteById(item.id)
+            }
+            paths
         }
+        pathsToDelete.forEach { photoStorage.deleteFileQuietly(it) }
     }
 
     suspend fun addPhoto(
@@ -438,27 +522,29 @@ class FieldPunchRepository(
         } else {
             originalPath
         }
-        val sortOrder = if (punchItemId != null && updateId == null) {
-            db.photoDao().countPrimaryForItem(punchItemId)
-        } else 0
-        db.photoDao().insert(
-            PhotoEntity(
-                projectId = projectId,
-                punchItemId = punchItemId,
-                updateId = updateId,
-                displayPath = displayPath,
-                originalPath = originalPath,
-                tag = tag,
-                caption = caption,
-                sortOrder = sortOrder,
-                createdAt = now,
-                capturedAtMillis = metadata.capturedAtMillis,
-                latitude = metadata.latitude,
-                longitude = metadata.longitude,
-                compassHeadingDegrees = metadata.compassHeadingDegrees,
-                markupJson = encodeMarkup(markup),
+        db.withTransaction {
+            val sortOrder = if (punchItemId != null && updateId == null) {
+                db.photoDao().countPrimaryForItem(punchItemId)
+            } else 0
+            db.photoDao().insert(
+                PhotoEntity(
+                    projectId = projectId,
+                    punchItemId = punchItemId,
+                    updateId = updateId,
+                    displayPath = displayPath,
+                    originalPath = originalPath,
+                    tag = tag,
+                    caption = caption,
+                    sortOrder = sortOrder,
+                    createdAt = now,
+                    capturedAtMillis = metadata.capturedAtMillis,
+                    latitude = metadata.latitude,
+                    longitude = metadata.longitude,
+                    compassHeadingDegrees = metadata.compassHeadingDegrees,
+                    markupJson = encodeMarkup(markup),
+                )
             )
-        )
+        }
     }
 
     suspend fun attachSessionPhotosToItem(
@@ -467,69 +553,81 @@ class FieldPunchRepository(
         sessionPhotos: List<SessionPhoto>,
         now: Long = System.currentTimeMillis(),
     ) = withContext(Dispatchers.IO) {
-        var order = db.photoDao().countPrimaryForItem(itemId)
-        for (sp in sessionPhotos) {
-            db.photoDao().insert(
-                PhotoEntity(
-                    projectId = projectId,
-                    punchItemId = itemId,
-                    updateId = null,
-                    displayPath = sp.displayPath,
-                    originalPath = sp.originalPath,
-                    tag = sp.tag,
-                    caption = sp.caption,
-                    sortOrder = order++,
-                    createdAt = now,
-                    capturedAtMillis = sp.metadata.capturedAtMillis,
-                    latitude = sp.metadata.latitude,
-                    longitude = sp.metadata.longitude,
-                    compassHeadingDegrees = sp.metadata.compassHeadingDegrees,
-                    markupJson = sp.markupJson,
+        db.withTransaction {
+            var order = db.photoDao().countPrimaryForItem(itemId)
+            for (sp in sessionPhotos) {
+                db.photoDao().insert(
+                    PhotoEntity(
+                        projectId = projectId,
+                        punchItemId = itemId,
+                        updateId = null,
+                        displayPath = sp.displayPath,
+                        originalPath = sp.originalPath,
+                        tag = sp.tag,
+                        caption = sp.caption,
+                        sortOrder = order++,
+                        createdAt = now,
+                        capturedAtMillis = sp.metadata.capturedAtMillis,
+                        latitude = sp.metadata.latitude,
+                        longitude = sp.metadata.longitude,
+                        compassHeadingDegrees = sp.metadata.compassHeadingDegrees,
+                        markupJson = sp.markupJson,
+                    )
                 )
-            )
-        }
-        val item = db.punchItemDao().getById(itemId)
-        if (item != null) {
-            db.punchItemDao().update(item.copy(updatedAt = now))
+            }
+            val item = db.punchItemDao().getById(itemId)
+            if (item != null) {
+                db.punchItemDao().update(item.copy(updatedAt = now))
+            }
         }
     }
 
-    suspend fun applyPhotoMarkup(photoId: Long, annotations: List<MarkupAnnotation>) =
+    suspend fun applyPhotoMarkup(photoId: Long, annotations: List<MarkupAnnotation>): Boolean =
         withContext(Dispatchers.IO) {
-            val photo = db.photoDao().getById(photoId) ?: return@withContext
+            val photo = db.photoDao().getById(photoId) ?: return@withContext false
             val json = encodeMarkup(annotations)
+            val oldDisplayPath = if (photo.displayPath != photo.originalPath) photo.displayPath else null
             val newDisplayPath = if (annotations.isEmpty()) {
-                if (photo.displayPath != photo.originalPath) {
-                    photoStorage.deleteFileQuietly(photo.displayPath)
-                }
                 photo.originalPath
             } else {
-                val origBmp = photoStorage.loadBitmap(photo.originalPath) ?: return@withContext
-                val annotated = renderAnnotatedBitmap(origBmp, annotations, context)
-                val saved = photoStorage.saveBitmap(annotated, prefix = "markup")
-                if (annotated !== origBmp) annotated.recycle()
-                origBmp.recycle()
-                if (photo.displayPath != photo.originalPath) {
-                    photoStorage.deleteFileQuietly(photo.displayPath)
-                }
+                val origBmp = photoStorage.loadBitmap(photo.originalPath) ?: return@withContext false
+                val saved = runCatching {
+                    val annotated = renderAnnotatedBitmap(origBmp, annotations, context)
+                    try {
+                        photoStorage.saveBitmap(annotated, prefix = "markup")
+                    } finally {
+                        if (annotated !== origBmp) annotated.recycle()
+                    }
+                }.also {
+                    origBmp.recycle()
+                }.getOrNull() ?: return@withContext false
                 saved
             }
             db.photoDao().update(photo.copy(displayPath = newDisplayPath, markupJson = json))
+            if (oldDisplayPath != null && oldDisplayPath != newDisplayPath) {
+                photoStorage.deleteFileQuietly(oldDisplayPath)
+            }
+            true
         }
 
     suspend fun updatePhotoMeta(photoId: Long, tag: PhotoTag, caption: String) =
         withContext(Dispatchers.IO) {
-            val photo = db.photoDao().getById(photoId) ?: return@withContext
-            db.photoDao().update(photo.copy(tag = tag, caption = caption.trim()))
+            db.withTransaction {
+                val photo = db.photoDao().getById(photoId) ?: return@withTransaction
+                db.photoDao().update(photo.copy(tag = tag, caption = caption.trim()))
+            }
         }
 
     suspend fun deletePhoto(photoId: Long) = withContext(Dispatchers.IO) {
-        val photo = db.photoDao().getById(photoId) ?: return@withContext
+        val photo = db.withTransaction {
+            val existing = db.photoDao().getById(photoId) ?: return@withTransaction null
+            db.photoDao().deleteById(photoId)
+            existing
+        } ?: return@withContext
         photoStorage.deleteFileQuietly(photo.displayPath)
         if (photo.originalPath != photo.displayPath) {
             photoStorage.deleteFileQuietly(photo.originalPath)
         }
-        db.photoDao().deleteById(photoId)
     }
 
     suspend fun addManualUpdate(
@@ -539,38 +637,41 @@ class FieldPunchRepository(
         isRewalk: Boolean = false,
         now: Long = System.currentTimeMillis(),
     ): Long = withContext(Dispatchers.IO) {
-        val item = db.punchItemDao().getById(itemId) ?: error("Item not found")
-        val updateId = db.punchUpdateDao().insert(
-            PunchUpdateEntity(
-                punchItemId = itemId,
-                kind = if (isRewalk) UpdateKind.REWALK else UpdateKind.MANUAL,
-                body = body.trim(),
-                createdAt = now,
-                authorName = authorName(),
-            )
-        )
-        sessionPhotos.forEachIndexed { idx, sp ->
-            db.photoDao().insert(
-                PhotoEntity(
-                    projectId = item.projectId,
+        val author = authorName()
+        db.withTransaction {
+            val item = db.punchItemDao().getById(itemId) ?: error("Item not found")
+            val updateId = db.punchUpdateDao().insert(
+                PunchUpdateEntity(
                     punchItemId = itemId,
-                    updateId = updateId,
-                    displayPath = sp.displayPath,
-                    originalPath = sp.originalPath,
-                    tag = sp.tag,
-                    caption = sp.caption,
-                    sortOrder = idx,
+                    kind = if (isRewalk) UpdateKind.REWALK else UpdateKind.MANUAL,
+                    body = body.trim(),
                     createdAt = now,
-                    capturedAtMillis = sp.metadata.capturedAtMillis,
-                    latitude = sp.metadata.latitude,
-                    longitude = sp.metadata.longitude,
-                    compassHeadingDegrees = sp.metadata.compassHeadingDegrees,
-                    markupJson = sp.markupJson,
+                    authorName = author,
                 )
             )
+            sessionPhotos.forEachIndexed { idx, sp ->
+                db.photoDao().insert(
+                    PhotoEntity(
+                        projectId = item.projectId,
+                        punchItemId = itemId,
+                        updateId = updateId,
+                        displayPath = sp.displayPath,
+                        originalPath = sp.originalPath,
+                        tag = sp.tag,
+                        caption = sp.caption,
+                        sortOrder = idx,
+                        createdAt = now,
+                        capturedAtMillis = sp.metadata.capturedAtMillis,
+                        latitude = sp.metadata.latitude,
+                        longitude = sp.metadata.longitude,
+                        compassHeadingDegrees = sp.metadata.compassHeadingDegrees,
+                        markupJson = sp.markupJson,
+                    )
+                )
+            }
+            db.punchItemDao().update(item.copy(updatedAt = now))
+            updateId
         }
-        db.punchItemDao().update(item.copy(updatedAt = now))
-        updateId
     }
 
     suspend fun getAllProjects(): List<ProjectEntity> = withContext(Dispatchers.IO) {
@@ -605,10 +706,6 @@ class FieldPunchRepository(
         } else {
             newOriginalPath
         }
-        photoStorage.deleteFileQuietly(existing.displayPath)
-        if (existing.originalPath != existing.displayPath) {
-            photoStorage.deleteFileQuietly(existing.originalPath)
-        }
         db.photoDao().update(
             existing.copy(
                 originalPath = newOriginalPath,
@@ -616,6 +713,9 @@ class FieldPunchRepository(
                 markupJson = encodeMarkup(markup),
             )
         )
+        photoStorage.deleteFileQuietly(existing.displayPath)
+        if (existing.originalPath != existing.displayPath) {
+            photoStorage.deleteFileQuietly(existing.originalPath)
+        }
     }
 }
-
