@@ -203,6 +203,10 @@ abstract class FieldPunchDatabase : RoomDatabase() {
     abstract fun punchUpdateDao(): PunchUpdateDao
 
     companion object {
+        // v1.2.0 used "fieldpunch.db" (Room schema v5, 8 tables). Open a new database file so
+        // upgrading from v1.2.0 never crashes with a downgrade/schema mismatch; leave old file intact.
+        const val DATABASE_NAME = "fieldpunch_v13.db"
+
         @Volatile
         private var instance: FieldPunchDatabase? = null
 
@@ -211,7 +215,7 @@ abstract class FieldPunchDatabase : RoomDatabase() {
                 instance ?: Room.databaseBuilder(
                     context.applicationContext,
                     FieldPunchDatabase::class.java,
-                    "fieldpunch.db",
+                    DATABASE_NAME,
                 ).build().also { instance = it }
             }
         }
