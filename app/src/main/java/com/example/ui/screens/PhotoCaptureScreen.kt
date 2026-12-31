@@ -98,7 +98,7 @@ fun PhotoCaptureScreen(
     rewalkMode: Boolean,
     userMessage: String? = null,
     onDismissUserMessage: () -> Unit = {},
-    onAddUris: (List<Uri>, PhotoMetadata) -> Unit,
+    onAddUris: (List<Uri>) -> Unit,
     onAddCapturedFile: (File, PhotoMetadata) -> Unit,
     onRemoveSessionPhoto: (String) -> Unit,
     onMarkupSessionPhoto: (String) -> Unit,
@@ -149,13 +149,7 @@ fun PhotoCaptureScreen(
         ActivityResultContracts.PickMultipleVisualMedia(maxItems = 10)
     ) { uris ->
         if (uris.isNotEmpty()) {
-            val meta = PhotoMetadata(
-                capturedAtMillis = System.currentTimeMillis(),
-                latitude = latitude,
-                longitude = longitude,
-                compassHeadingDegrees = compassHeading,
-            )
-            onAddUris(uris, meta)
+            onAddUris(uris)
         }
     }
 

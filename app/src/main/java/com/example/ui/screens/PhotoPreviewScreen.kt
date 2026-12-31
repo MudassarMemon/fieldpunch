@@ -66,9 +66,7 @@ fun PhotoPreviewScreen(
         displayPath = photo?.displayPath,
         caption = photo?.caption.orEmpty(),
         metadataSummary = photo?.let {
-            photoMetadataSummary(
-                PhotoMetadata(it.capturedAtMillis, it.latitude, it.longitude, it.compassHeadingDegrees)
-            )
+            photoMetadataSummary(PhotoMetadata.fromPhotoEntity(it))
         },
         onBack = onBack,
         onMarkup = photo?.let { p -> { onMarkup(p.id) } },

@@ -14,6 +14,12 @@ import java.util.UUID
 import kotlin.math.max
 import kotlin.math.roundToInt
 
+private const val EXIF_TAG_OFFSET_TIME_ORIGINAL = "OffsetTimeOriginal"
+private const val EXIF_TAG_OFFSET_TIME_DIGITIZED = "OffsetTimeDigitized"
+private const val EXIF_TAG_OFFSET_TIME = "OffsetTime"
+private const val EXIF_TAG_GPS_IMG_DIRECTION = "GPSImgDirection"
+private const val EXIF_TAG_GPS_IMG_DIRECTION_REF = "GPSImgDirectionRef"
+
 class PhotoFileStorage(private val context: Context) {
 
     private val photosDir: File
@@ -66,6 +72,31 @@ class PhotoFileStorage(private val context: Context) {
             decoded.recycle()
             path
         }.getOrNull()
+    }
+
+    @Suppress("DEPRECATION")
+    suspend fun readExifMetadata(uri: Uri): PhotoMetadata = withContext(Dispatchers.IO) {
+        runCatching {
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                val exif = ExifInterface(stream)
+                val latLong = FloatArray(2)
+                val hasLatLong = exif.getLatLong(latLong)
+                photoMetadataFromExif(
+                    ExifFields(
+                        dateTimeOriginal = exif.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL),
+                        offsetTimeOriginal = exif.getAttribute(EXIF_TAG_OFFSET_TIME_ORIGINAL),
+                        dateTimeDigitized = exif.getAttribute(ExifInterface.TAG_DATETIME_DIGITIZED),
+                        offsetTimeDigitized = exif.getAttribute(EXIF_TAG_OFFSET_TIME_DIGITIZED),
+                        dateTime = exif.getAttribute(ExifInterface.TAG_DATETIME),
+                        offsetTime = exif.getAttribute(EXIF_TAG_OFFSET_TIME),
+                        latitude = if (hasLatLong) latLong[0].toDouble() else null,
+                        longitude = if (hasLatLong) latLong[1].toDouble() else null,
+                        gpsImgDirection = exif.getAttribute(EXIF_TAG_GPS_IMG_DIRECTION),
+                        gpsImgDirectionRef = exif.getAttribute(EXIF_TAG_GPS_IMG_DIRECTION_REF),
+                    )
+                )
+            }
+        }.getOrNull() ?: PhotoMetadata.EMPTY
     }
 
     suspend fun importUri(uri: Uri, maxDim: Int = 1400, prefix: String = "photo"): String? =

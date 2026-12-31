@@ -164,12 +164,25 @@ data class PunchItemEntity(
     val deletedAt: Long? = null,
 )
 
+const val NO_CAPTURE_TIME = 0L
+
 data class PhotoMetadata(
-    val capturedAtMillis: Long = System.currentTimeMillis(),
+    val capturedAtMillis: Long? = null,
     val latitude: Double? = null,
     val longitude: Double? = null,
     val compassHeadingDegrees: Float? = null,
-)
+) {
+    companion object {
+        val EMPTY = PhotoMetadata()
+
+        fun fromPhotoEntity(photo: PhotoEntity): PhotoMetadata = PhotoMetadata(
+            capturedAtMillis = photo.capturedAtMillis.takeIf { it > NO_CAPTURE_TIME },
+            latitude = photo.latitude,
+            longitude = photo.longitude,
+            compassHeadingDegrees = photo.compassHeadingDegrees,
+        )
+    }
+}
 
 @Entity(tableName = "photos")
 data class PhotoEntity(
@@ -444,7 +457,11 @@ fun formatShortTimestamp(millis: Long): String {
 }
 
 fun photoMetadataSummary(meta: PhotoMetadata): String {
-    val parts = mutableListOf(formatShortTimestamp(meta.capturedAtMillis))
+    val parts = mutableListOf<String>()
+    val ts = meta.capturedAtMillis
+    if (ts != null && ts > NO_CAPTURE_TIME) {
+        parts.add(formatShortTimestamp(ts))
+    }
     if (meta.latitude != null && meta.longitude != null) {
         parts.add(String.format(Locale.US, "%.5f, %.5f", meta.latitude, meta.longitude))
     }

@@ -319,15 +319,16 @@ class FieldPunchViewModel(
         push(AppRoute.Capture(projectId = projectId))
     }
 
-    fun addSessionPhotoFromUri(uri: Uri, metadata: PhotoMetadata) {
-        addSessionPhotosFromUris(listOf(uri), metadata)
+    fun addSessionPhotoFromUri(uri: Uri) {
+        addSessionPhotosFromUris(listOf(uri))
     }
 
-    fun addSessionPhotosFromUris(uris: List<Uri>, metadata: PhotoMetadata) {
+    fun addSessionPhotosFromUris(uris: List<Uri>) {
         if (uris.isEmpty()) return
         viewModelScope.launch {
             var failedCount = 0
             for (uri in uris) {
+                val metadata = photoStorage.readExifMetadata(uri)
                 val savedPath = photoStorage.importUri(uri, maxDim = 1400, prefix = "photo")
                 if (savedPath == null) {
                     failedCount++

@@ -25,6 +25,7 @@ import com.example.data.formatCompassHeading
 import com.example.data.formatShortTimestamp
 import com.example.data.historyMetaLine
 import com.example.data.photoMetadataSummary
+import com.example.data.NO_CAPTURE_TIME
 import com.example.data.PhotoMetadata
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -113,9 +114,12 @@ private fun formatSubsCsv(subs: List<PunchItemSubcontractor>, fallbackAssignee: 
     return subs.joinToString("; ") { "${it.subcontractorName} [${if (it.isCompleted) "done" else "open"}]" }
 }
 
-private fun photoMetadataCsv(photos: List<PhotoEntity>): String {
-    return photos.joinToString(" | ") { photo ->
-        val parts = mutableListOf(formatShortTimestamp(photo.capturedAtMillis))
+internal fun photoMetadataCsv(photos: List<PhotoEntity>): String {
+    return photos.mapNotNull { photo ->
+        val parts = mutableListOf<String>()
+        if (photo.capturedAtMillis > NO_CAPTURE_TIME) {
+            parts.add(formatShortTimestamp(photo.capturedAtMillis))
+        }
         if (photo.latitude != null && photo.longitude != null) {
             parts.add(String.format(Locale.US, "%.5f, %.5f", photo.latitude, photo.longitude))
         }
@@ -125,8 +129,8 @@ private fun photoMetadataCsv(photos: List<PhotoEntity>): String {
         if (photo.markupJson.isNotBlank() && photo.markupJson != "[]") {
             parts.add("marked up")
         }
-        parts.joinToString(" · ")
-    }
+        parts.joinToString(" · ").takeIf { it.isNotEmpty() }
+    }.joinToString(" | ")
 }
 
 suspend fun exportCsvReport(
@@ -446,10 +450,10 @@ suspend fun exportPdfReport(
                             photo.caption.ifBlank { null },
                         ).joinToString(" ")
                         canvas.drawText(cap.take(52), px, y + photoH + 10f, smallPaint)
-                        val metaStr = photoMetadataSummary(
-                            PhotoMetadata(photo.capturedAtMillis, photo.latitude, photo.longitude, photo.compassHeadingDegrees)
-                        )
-                        canvas.drawText(metaStr.take(58), px, y + photoH + 20f, smallPaint)
+                        val metaStr = photoMetadataSummary(PhotoMetadata.fromPhotoEntity(photo))
+                        if (metaStr.isNotBlank()) {
+                            canvas.drawText(metaStr.take(58), px, y + photoH + 20f, smallPaint)
+                        }
                     }
                     y += needed + 6f
                 }

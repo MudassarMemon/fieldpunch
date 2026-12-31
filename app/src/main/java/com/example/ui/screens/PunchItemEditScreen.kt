@@ -328,9 +328,7 @@ fun PunchItemEditScreen(
                                 path = photo.displayPath,
                                 title = photo.tag.label,
                                 subtitle = photo.caption.ifBlank {
-                                    photoMetadataSummary(
-                                        PhotoMetadata(photo.capturedAtMillis, photo.latitude, photo.longitude, photo.compassHeadingDegrees)
-                                    )
+                                    photoMetadataSummary(PhotoMetadata.fromPhotoEntity(photo))
                                 },
                                 onPreview = { onOpenPhoto(photo.id) },
                                 onMarkup = { onMarkupPhoto(photo.id) },
