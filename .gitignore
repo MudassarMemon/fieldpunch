@@ -1,15 +1,38 @@
-*.iml
-.gradle/
-/local.properties
-/.idea/
-.DS_Store
-/build/
-/app/build/
-/captures/
-.externalNativeBuild/
-.cxx/
+# Built application files
 *.apk
 *.aab
 *.ap_
 *.dex
+
+# Generated files
+/build/
+/app/build/
+*/build/
+/captures/
+.externalNativeBuild/
+.cxx/
+
+# Gradle & Kotlin
+.gradle/
 .kotlin/
+
+# Local configuration file (SDK path)
+/local.properties
+
+# Android Studio / IntelliJ IDE files
+/.idea/
+*.iml
+
+# Secrets & Environment variables
+.env
+.env.local
+
+# Keystores / Signing
+*.jks
+*.keystore
+
+# macOS system files
+.DS_Store
+
+# Logs
+*.log

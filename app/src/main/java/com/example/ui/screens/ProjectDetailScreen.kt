@@ -1,0 +1,1436 @@
+package com.example.ui.screens
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.IosShare
+import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SelectAll
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Surface
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.rememberSwipeToDismissBoxState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import com.example.R
+import com.example.data.PhotoEntity
+import com.example.data.ProjectEntity
+import com.example.data.PunchGroupBy
+import com.example.data.PunchItemEntity
+import com.example.data.PunchPriority
+import com.example.data.PunchStatus
+import com.example.data.RecentlyDeletedNotice
+import com.example.data.countsForItems
+import com.example.data.deletedCompactLabel
+import com.example.data.displayPunchTitle
+import com.example.data.extractProjectLocations
+import com.example.data.formatNoticeMessage
+import com.example.data.groupPunchItems
+import com.example.data.partialCompletionLabel
+import com.example.data.summarizeCardTrades
+import com.example.export.ExportOptions
+import com.example.export.ExportResult
+import com.example.export.shareExportFile
+import com.example.ui.components.JobsiteDatePickerDialog
+import com.example.ui.components.JobsiteFilterChip
+import com.example.ui.components.JobsiteInput
+import com.example.ui.components.JobsiteOutlinedButton
+import com.example.ui.components.JobsitePrimaryButton
+import com.example.ui.components.JobsiteTopBar
+import com.example.ui.components.PriorityPill
+import com.example.ui.components.StatusPill
+import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.LocalJobsiteColors
+import com.example.ui.theme.SafetyOrange
+import kotlinx.coroutines.launch
+import java.io.File
+import kotlin.math.roundToInt
+
+private enum class BulkDialogKind {
+    STATUS, PRIORITY, LOCATION, TRADES, SUBS, DUE_DATE, DELETE
+}
+
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
+@Composable
+fun ProjectDetailScreen(
+    project: ProjectEntity,
+    items: List<PunchItemEntity>,
+    photos: List<PhotoEntity>,
+    deletedNotice: RecentlyDeletedNotice?,
+    onBack: () -> Unit,
+    onEditProject: () -> Unit,
+    onNewItem: () -> Unit,
+    onOpenItem: (Long) -> Unit,
+    onCycleStatus: (Long) -> Unit,
+    onRestoreItems: (List<Long>) -> Unit,
+    onDismissNotice: () -> Unit,
+    onOpenRecentlyDeleted: () -> Unit,
+    onBulkUpdate: (
+        itemIds: List<Long>,
+        location: String?,
+        priority: PunchPriority?,
+        status: PunchStatus?,
+        trades: List<String>?,
+        subcontractors: List<String>?,
+        dueDateIso: String?,
+        updateDueDate: Boolean,
+    ) -> Unit,
+    onBulkDelete: (List<Long>) -> Unit,
+    onExportPdf: suspend (ExportOptions) -> ExportResult?,
+    onExportCsv: suspend (ExportOptions) -> ExportResult?,
+) {
+    val colors = LocalJobsiteColors.current
+    val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+    val listState = rememberLazyListState()
+    val expandedFab by remember {
+        derivedStateOf { listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset < 40 }
+    }
+
+    var query by remember { mutableStateOf("") }
+    var statusFilter by remember { mutableStateOf<PunchStatus?>(null) }
+    var priorityFilter by remember { mutableStateOf<PunchPriority?>(null) }
+    var tradeFilter by remember { mutableStateOf<String?>(null) }
+    var groupBy by remember { mutableStateOf(PunchGroupBy.NONE) }
+    var showDeleted by remember { mutableStateOf(false) }
+
+    var showFilterSheet by remember { mutableStateOf(false) }
+    var showExportSheet by remember { mutableStateOf(false) }
+    var exportOpenOnly by remember { mutableStateOf(false) }
+    var exportIncludeDrafts by remember { mutableStateOf(false) }
+    var exportTrade by remember { mutableStateOf<String?>(null) }
+    var exportShowDeleted by remember { mutableStateOf(true) }
+    var exportShowHistory by remember { mutableStateOf(true) }
+    var exporting by remember { mutableStateOf(false) }
+    var exportReady by remember { mutableStateOf<ExportResult?>(null) }
+
+    var selectionMode by remember { mutableStateOf(false) }
+    var selectedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var bulkMenuExpanded by remember { mutableStateOf(false) }
+    var bulkDialog by remember { mutableStateOf<BulkDialogKind?>(null) }
+    var locationDraft by remember { mutableStateOf("") }
+    var tradesDraft by remember { mutableStateOf<Set<String>>(setOf("General")) }
+    var subsDraft by remember { mutableStateOf<Set<String>>(emptySet()) }
+
+    // Show native M3 Snackbar when items are moved to Recently Deleted
+    LaunchedEffect(deletedNotice) {
+        if (deletedNotice != null && deletedNotice.projectId == project.id) {
+            val res = snackbarHostState.showSnackbar(
+                message = formatNoticeMessage(deletedNotice),
+                actionLabel = "Undo",
+                withDismissAction = true,
+                duration = SnackbarDuration.Long,
+            )
+            if (res == SnackbarResult.ActionPerformed) {
+                onRestoreItems(deletedNotice.itemIds)
+            } else {
+                onDismissNotice()
+            }
+        }
+    }
+
+    val activeItems = remember(items) { items.filter { it.deletedAt == null } }
+    val deletedItems = remember(items) { items.filter { it.deletedAt != null } }
+    val counts = remember(items) { countsForItems(items) }
+    val projectLocations = remember(activeItems) { extractProjectLocations(activeItems) }
+    val allTrades = remember(project.trades, activeItems) {
+        (project.trades + activeItems.flatMap { it.trades }).distinct().sorted()
+    }
+
+    val filteredItems = remember(items, activeItems, showDeleted, statusFilter, priorityFilter, tradeFilter, query) {
+        val q = query.trim().lowercase()
+        val base = if (showDeleted) items else activeItems
+        base.filter { item ->
+            if (item.deletedAt != null) return@filter true
+            if (statusFilter != null && item.status != statusFilter) return@filter false
+            if (priorityFilter != null && item.priority != priorityFilter) return@filter false
+            if (tradeFilter != null && tradeFilter !in item.trades && item.trade != tradeFilter) return@filter false
+            if (q.isNotEmpty()) {
+                val hay = listOf(
+                    "#${item.itemNumber}", item.title, item.location, item.trade, item.assignee, item.notes
+                ).joinToString(" ").lowercase()
+                if (!hay.contains(q)) return@filter false
+            }
+            true
+        }.sortedBy { it.itemNumber }
+    }
+
+    val groups = remember(filteredItems, groupBy) { groupPunchItems(filteredItems, groupBy) }
+
+    val leadPhotoByItem = remember(photos) {
+        val map = HashMap<Long, PhotoEntity>()
+        for (p in photos) {
+            val itemId = p.punchItemId ?: continue
+            val existing = map[itemId]
+            if (existing == null) {
+                map[itemId] = p
+            } else {
+                val existingPrimary = existing.updateId == null
+                val currentPrimary = p.updateId == null
+                if ((currentPrimary && !existingPrimary) ||
+                    (currentPrimary == existingPrimary && p.sortOrder < existing.sortOrder)
+                ) {
+                    map[itemId] = p
+                }
+            }
+        }
+        map
+    }
+
+    val photoCountByItem = remember(photos) {
+        photos.mapNotNull { it.punchItemId }.groupingBy { it }.eachCount()
+    }
+
+    fun exitSelection() {
+        selectionMode = false
+        selectedIds = emptySet()
+    }
+
+    fun toggleSelection(id: Long) {
+        selectedIds = if (id in selectedIds) selectedIds - id else selectedIds + id
+        if (selectedIds.isEmpty()) selectionMode = false
+    }
+
+    BackHandler {
+        if (selectionMode) exitSelection() else onBack()
+    }
+
+    val hasActiveFilters = statusFilter != null || tradeFilter != null || priorityFilter != null ||
+        groupBy != PunchGroupBy.NONE || showDeleted
+
+    Scaffold(
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        containerColor = colors.canvas,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        topBar = {
+            if (selectionMode) {
+                JobsiteTopBar(
+                    title = { Text("${selectedIds.size} selected", maxLines = 1) },
+                    navigationIcon = {
+                        IconButton(onClick = ::exitSelection) {
+                            Icon(Icons.Default.Close, contentDescription = "Exit selection")
+                        }
+                    },
+                    actions = {
+                        IconButton(
+                            onClick = {
+                                val selectable = filteredItems.filter { it.deletedAt == null }.map { it.id }.toSet()
+                                selectedIds = if (selectedIds.size == selectable.size) emptySet() else selectable
+                                if (selectedIds.isEmpty()) selectionMode = false
+                            },
+                        ) {
+                            Icon(Icons.Default.SelectAll, contentDescription = "Select all")
+                        }
+                        Box {
+                            IconButton(onClick = { bulkMenuExpanded = true }) {
+                                Icon(Icons.Default.Edit, contentDescription = "Bulk edit")
+                            }
+                            DropdownMenu(
+                                expanded = bulkMenuExpanded,
+                                onDismissRequest = { bulkMenuExpanded = false },
+                                containerColor = colors.card,
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("Set Status", color = colors.onCanvas) },
+                                    onClick = { bulkMenuExpanded = false; bulkDialog = BulkDialogKind.STATUS },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Set Priority", color = colors.onCanvas) },
+                                    onClick = { bulkMenuExpanded = false; bulkDialog = BulkDialogKind.PRIORITY },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Set Location", color = colors.onCanvas) },
+                                    onClick = {
+                                        bulkMenuExpanded = false
+                                        locationDraft = ""
+                                        bulkDialog = BulkDialogKind.LOCATION
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Set Trades", color = colors.onCanvas) },
+                                    onClick = {
+                                        bulkMenuExpanded = false
+                                        tradesDraft = setOf("General")
+                                        bulkDialog = BulkDialogKind.TRADES
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Assign Subcontractors", color = colors.onCanvas) },
+                                    onClick = {
+                                        bulkMenuExpanded = false
+                                        subsDraft = emptySet()
+                                        bulkDialog = BulkDialogKind.SUBS
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Set Due Date", color = colors.onCanvas) },
+                                    onClick = {
+                                        bulkMenuExpanded = false
+                                        bulkDialog = BulkDialogKind.DUE_DATE
+                                    },
+                                )
+                            }
+                        }
+                        IconButton(onClick = { bulkDialog = BulkDialogKind.DELETE }) {
+                            Icon(Icons.Default.Delete, contentDescription = "Delete selected", tint = colors.danger)
+                        }
+                    },
+                )
+            } else {
+                JobsiteTopBar(
+                    scrollBehavior = scrollBehavior,
+                    title = {
+                        Column {
+                            Text(
+                                text = project.name,
+                                style = MaterialTheme.typography.titleMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (project.projectCode.isNotBlank()) {
+                                Text(
+                                    text = project.projectCode,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    color = colors.muted,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    },
+                    navigationIcon = {
+                        IconButton(onClick = onBack) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.nav_back))
+                        }
+                    },
+                    actions = {
+                        IconButton(
+                            onClick = {
+                                exportReady = null
+                                showExportSheet = true
+                            },
+                            modifier = Modifier.testTag("export_button"),
+                        ) {
+                            Icon(Icons.Default.IosShare, contentDescription = stringResource(R.string.action_export))
+                        }
+                        IconButton(
+                            onClick = onEditProject,
+                            modifier = Modifier.testTag("project_settings_button"),
+                        ) {
+                            Icon(Icons.Default.Settings, contentDescription = stringResource(R.string.title_project_settings))
+                        }
+                    },
+                )
+            }
+        },
+        floatingActionButton = {
+            if (!selectionMode) {
+                ExtendedFloatingActionButton(
+                    onClick = onNewItem,
+                    expanded = expandedFab,
+                    icon = { Icon(Icons.Default.Add, contentDescription = "New punch item") },
+                    text = { Text("Add item", fontWeight = FontWeight.SemiBold) },
+                    containerColor = SafetyOrange,
+                    contentColor = Color.White,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.testTag("new_punch_item_fab"),
+                )
+            }
+        },
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .widthIn(max = 700.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                // Summary Progress Card
+                item(key = "summary_card") {
+                    val pct = (counts.completionFraction * 100f).roundToInt()
+                    ElevatedCard(
+                        shape = RoundedCornerShape(18.dp),
+                        colors = CardDefaults.elevatedCardColors(containerColor = colors.card),
+                        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "${counts.total} punch items",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = colors.onCanvas,
+                                )
+                                Text(
+                                    text = "$pct% closed",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    color = SafetyOrange,
+                                )
+                            }
+                            LinearProgressIndicator(
+                                progress = { counts.completionFraction },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(7.dp)
+                                    .clip(RoundedCornerShape(4.dp)),
+                                color = SafetyOrange,
+                                trackColor = colors.hairline,
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                StatusCountChip(
+                                    status = PunchStatus.DRAFT,
+                                    count = counts.draft,
+                                    active = statusFilter == PunchStatus.DRAFT,
+                                    dimmed = statusFilter != null && statusFilter != PunchStatus.DRAFT,
+                                    onClick = {
+                                        statusFilter = if (statusFilter == PunchStatus.DRAFT) null else PunchStatus.DRAFT
+                                    },
+                                )
+                                StatusCountChip(
+                                    status = PunchStatus.OPEN,
+                                    count = counts.open,
+                                    active = statusFilter == PunchStatus.OPEN,
+                                    dimmed = statusFilter != null && statusFilter != PunchStatus.OPEN,
+                                    onClick = {
+                                        statusFilter = if (statusFilter == PunchStatus.OPEN) null else PunchStatus.OPEN
+                                    },
+                                )
+                                StatusCountChip(
+                                    status = PunchStatus.IN_PROGRESS,
+                                    count = counts.inProgress,
+                                    active = statusFilter == PunchStatus.IN_PROGRESS,
+                                    dimmed = statusFilter != null && statusFilter != PunchStatus.IN_PROGRESS,
+                                    onClick = {
+                                        statusFilter = if (statusFilter == PunchStatus.IN_PROGRESS) null else PunchStatus.IN_PROGRESS
+                                    },
+                                )
+                                StatusCountChip(
+                                    status = PunchStatus.CLOSED,
+                                    count = counts.closed,
+                                    active = statusFilter == PunchStatus.CLOSED,
+                                    dimmed = statusFilter != null && statusFilter != PunchStatus.CLOSED,
+                                    onClick = {
+                                        statusFilter = if (statusFilter == PunchStatus.CLOSED) null else PunchStatus.CLOSED
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Search + Filter row
+                item(key = "search_row") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        OutlinedTextField(
+                            value = query,
+                            onValueChange = { query = it },
+                            placeholder = { Text("Search #item, title, room, trade...", color = colors.muted) },
+                            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = colors.muted) },
+                            trailingIcon = if (query.isNotEmpty()) {
+                                {
+                                    IconButton(onClick = { query = "" }) {
+                                        Icon(Icons.Default.Close, contentDescription = "Clear search", tint = colors.muted)
+                                    }
+                                }
+                            } else null,
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = colors.input,
+                                unfocusedContainerColor = colors.input,
+                                focusedBorderColor = SafetyOrange,
+                                unfocusedBorderColor = colors.hairline,
+                                focusedTextColor = colors.onCanvas,
+                                unfocusedTextColor = colors.onCanvas,
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("search_items_input"),
+                        )
+                        Surface(
+                            onClick = { showFilterSheet = true },
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (hasActiveFilters) SafetyOrange.copy(alpha = 0.2f) else colors.card,
+                            border = BorderStroke(1.dp, if (hasActiveFilters) SafetyOrange else colors.hairline),
+                            modifier = Modifier
+                                .size(54.dp)
+                                .testTag("filter_button"),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    Icons.Default.FilterList,
+                                    contentDescription = "Filter and group",
+                                    tint = if (hasActiveFilters) SafetyOrange else colors.onCanvas,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Active filter chips indicator
+                if (hasActiveFilters) {
+                    item(key = "active_filters") {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            if (groupBy != PunchGroupBy.NONE) {
+                                JobsiteFilterChip(
+                                    label = "Group: ${groupBy.label} ×",
+                                    selected = true,
+                                    onClick = { groupBy = PunchGroupBy.NONE },
+                                )
+                            }
+                            if (tradeFilter != null) {
+                                JobsiteFilterChip(
+                                    label = "Trade: $tradeFilter ×",
+                                    selected = true,
+                                    onClick = { tradeFilter = null },
+                                )
+                            }
+                            if (priorityFilter != null) {
+                                JobsiteFilterChip(
+                                    label = "Priority: ${priorityFilter!!.label} ×",
+                                    selected = true,
+                                    onClick = { priorityFilter = null },
+                                )
+                            }
+                            if (showDeleted) {
+                                JobsiteFilterChip(
+                                    label = "Showing Deleted ×",
+                                    selected = true,
+                                    onClick = { showDeleted = false },
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Items or empty state
+                if (filteredItems.isEmpty()) {
+                    item(key = "empty_list") {
+                        ElevatedCard(
+                            shape = RoundedCornerShape(18.dp),
+                            colors = CardDefaults.elevatedCardColors(containerColor = colors.card),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 8.dp),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(24.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    text = if (activeItems.isEmpty()) "No punch items yet" else "No matching punch items",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = colors.onCanvas,
+                                )
+                                Text(
+                                    text = if (activeItems.isEmpty()) {
+                                        "Tap Add item to capture a jobsite photo and log your first punch item."
+                                    } else {
+                                        "Try adjusting your search or clearing active filters."
+                                    },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = colors.muted,
+                                )
+                                if (hasActiveFilters || query.isNotBlank()) {
+                                    Spacer(Modifier.height(4.dp))
+                                    JobsiteOutlinedButton(
+                                        text = "Clear filters",
+                                        onClick = {
+                                            query = ""
+                                            statusFilter = null
+                                            priorityFilter = null
+                                            tradeFilter = null
+                                            groupBy = PunchGroupBy.NONE
+                                            showDeleted = false
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    for (group in groups) {
+                        if (group.header != null) {
+                            item(key = "hdr_${group.header}") {
+                                Text(
+                                    text = "${group.header.uppercase()} · ${group.items.size}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    color = SafetyOrange,
+                                    modifier = Modifier.padding(top = 8.dp, start = 4.dp, bottom = 2.dp),
+                                )
+                            }
+                        }
+                        items(group.items, key = { "${group.header}_${it.id}" }) { item ->
+                            val isDeleted = item.deletedAt != null
+                            val isSelected = item.id in selectedIds
+                            val leadPhoto = leadPhotoByItem[item.id]
+                            val photoCount = photoCountByItem[item.id] ?: 0
+                            val (tradesVisible, tradesMore) = summarizeCardTrades(item.trades, item.trade)
+
+                            val cardContent: @Composable () -> Unit = {
+                                Surface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = if (isSelected) SafetyOrange.copy(alpha = 0.14f) else colors.card,
+                                    tonalElevation = if (isSelected) 4.dp else 1.dp,
+                                    border = BorderStroke(
+                                        width = if (isSelected) 1.5.dp else 1.dp,
+                                        color = if (isSelected) SafetyOrange else colors.hairline,
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .alpha(if (isDeleted) 0.65f else 1f)
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .combinedClickable(
+                                            onClick = {
+                                                if (selectionMode && !isDeleted) {
+                                                    toggleSelection(item.id)
+                                                } else if (!isDeleted) {
+                                                    onOpenItem(item.id)
+                                                }
+                                            },
+                                            onLongClick = {
+                                                if (!isDeleted) {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                    selectionMode = true
+                                                    toggleSelection(item.id)
+                                                }
+                                            },
+                                        )
+                                        .testTag("punch_item_card_${item.itemNumber}"),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalAlignment = Alignment.Top,
+                                    ) {
+                                        if (selectionMode && !isDeleted) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(28.dp)
+                                                    .padding(end = 6.dp),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(22.dp)
+                                                        .clip(CircleShape)
+                                                        .background(if (isSelected) SafetyOrange else Color.Transparent)
+                                                        .border(
+                                                            1.5.dp,
+                                                            if (isSelected) SafetyOrange else colors.muted,
+                                                            CircleShape,
+                                                        ),
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    if (isSelected) {
+                                                        Icon(
+                                                            Icons.Default.Check,
+                                                            contentDescription = "Selected",
+                                                            tint = Color.White,
+                                                            modifier = Modifier.size(14.dp),
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        // Photo thumb
+                                        Box(
+                                            modifier = Modifier
+                                                .size(66.dp)
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .background(colors.input)
+                                                .border(1.dp, colors.hairline, RoundedCornerShape(12.dp)),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            val file = leadPhoto?.displayPath?.takeIf { it.isNotBlank() }?.let { File(it) }
+                                            if (file != null && file.exists()) {
+                                                AsyncImage(
+                                                    model = file,
+                                                    contentDescription = displayPunchTitle(item.title),
+                                                    contentScale = ContentScale.Crop,
+                                                    modifier = Modifier.fillMaxSize(),
+                                                )
+                                            } else {
+                                                Icon(
+                                                    Icons.Default.PhotoCamera,
+                                                    contentDescription = null,
+                                                    tint = colors.muted.copy(alpha = 0.5f),
+                                                    modifier = Modifier.size(24.dp),
+                                                )
+                                            }
+                                            if (photoCount > 1) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .align(Alignment.BottomEnd)
+                                                        .padding(4.dp)
+                                                        .clip(RoundedCornerShape(6.dp))
+                                                        .background(Color.Black.copy(alpha = 0.72f))
+                                                        .padding(horizontal = 5.dp, vertical = 1.dp),
+                                                ) {
+                                                    Text(
+                                                        text = "+${photoCount - 1}",
+                                                        color = Color.White,
+                                                        fontFamily = JetBrainsMonoFontFamily,
+                                                        fontSize = 10.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        Spacer(Modifier.width(12.dp))
+
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            ) {
+                                                Text(
+                                                    text = "#${item.itemNumber}",
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    fontFamily = JetBrainsMonoFontFamily,
+                                                    color = SafetyOrange,
+                                                )
+                                                Text(
+                                                    text = displayPunchTitle(item.title),
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    color = colors.onCanvas,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f),
+                                                )
+                                            }
+
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            ) {
+                                                if (isDeleted) {
+                                                    Surface(
+                                                        shape = RoundedCornerShape(8.dp),
+                                                        color = colors.danger.copy(alpha = 0.16f),
+                                                    ) {
+                                                        Text(
+                                                            text = "Deleted · ${deletedCompactLabel(item.deletedAt)}",
+                                                            color = colors.danger,
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                                        )
+                                                    }
+                                                    TextButton(
+                                                        onClick = { onRestoreItems(listOf(item.id)) },
+                                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                                    ) {
+                                                        Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(14.dp))
+                                                        Spacer(Modifier.width(4.dp))
+                                                        Text("Restore", color = SafetyOrange, style = MaterialTheme.typography.labelSmall)
+                                                    }
+                                                } else {
+                                                    StatusPill(
+                                                        status = item.status,
+                                                        onClick = if (!selectionMode) {
+                                                            {
+                                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                                onCycleStatus(item.id)
+                                                            }
+                                                        } else null,
+                                                    )
+                                                    PriorityPill(priority = item.priority)
+                                                    if (item.dueDateIso != null) {
+                                                        Text(
+                                                            text = item.dueDateIso,
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            fontFamily = JetBrainsMonoFontFamily,
+                                                            color = colors.muted,
+                                                        )
+                                                    }
+                                                }
+                                            }
+
+                                            if (item.location.isNotBlank()) {
+                                                Text(
+                                                    text = "Room: ${item.location}",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = colors.muted,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
+                                            Text(
+                                                text = if (tradesMore > 0) "Trade: $tradesVisible +$tradesMore" else "Trade: $tradesVisible",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = colors.muted,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            if (item.subcontractors.isNotEmpty()) {
+                                                Text(
+                                                    text = partialCompletionLabel(item.subcontractors),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = SafetyOrange.copy(alpha = 0.9f),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (!isDeleted && !selectionMode) {
+                                val dismissState = rememberSwipeToDismissBoxState(
+                                    confirmValueChange = { value ->
+                                        if (value == SwipeToDismissBoxValue.EndToStart) {
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            onBulkDelete(listOf(item.id))
+                                            true
+                                        } else {
+                                            false
+                                        }
+                                    },
+                                )
+                                SwipeToDismissBox(
+                                    state = dismissState,
+                                    enableDismissFromStartToEnd = false,
+                                    backgroundContent = {
+                                        val bgColor by animateColorAsState(
+                                            targetValue = if (dismissState.targetValue == SwipeToDismissBoxValue.EndToStart) {
+                                                colors.danger
+                                            } else {
+                                                colors.danger.copy(alpha = 0.25f)
+                                            },
+                                            label = "swipe_bg",
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .clip(RoundedCornerShape(16.dp))
+                                                .background(bgColor)
+                                                .padding(horizontal = 20.dp),
+                                            contentAlignment = Alignment.CenterEnd,
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Delete,
+                                                contentDescription = "Delete item",
+                                                tint = Color.White,
+                                            )
+                                        }
+                                    },
+                                ) {
+                                    cardContent()
+                                }
+                            } else {
+                                cardContent()
+                            }
+                        }
+                    }
+                }
+
+                if (deletedItems.isNotEmpty() && !showDeleted) {
+                    item(key = "trash_shortcut") {
+                        TextButton(
+                            onClick = onOpenRecentlyDeleted,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                "View Recently Deleted (${deletedItems.size})",
+                                color = colors.muted,
+                                style = MaterialTheme.typography.labelMedium,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Native M3 Filter & Group Bottom Sheet
+    if (showFilterSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showFilterSheet = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = colors.card,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Filter & Group", style = MaterialTheme.typography.titleLarge, color = colors.onCanvas)
+                    TextButton(
+                        onClick = {
+                            statusFilter = null
+                            priorityFilter = null
+                            tradeFilter = null
+                            groupBy = PunchGroupBy.NONE
+                            showDeleted = false
+                        },
+                    ) {
+                        Text("Reset all", color = SafetyOrange)
+                    }
+                }
+
+                Text("Group by", style = MaterialTheme.typography.labelMedium, color = colors.muted)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    PunchGroupBy.entries.forEach { g ->
+                        JobsiteFilterChip(
+                            label = g.label,
+                            selected = groupBy == g,
+                            showCheckmark = true,
+                            onClick = { groupBy = g },
+                        )
+                    }
+                }
+
+                Text("Priority", style = MaterialTheme.typography.labelMedium, color = colors.muted)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    JobsiteFilterChip(
+                        label = "All",
+                        selected = priorityFilter == null,
+                        onClick = { priorityFilter = null },
+                    )
+                    PunchPriority.entries.forEach { p ->
+                        JobsiteFilterChip(
+                            label = p.label,
+                            selected = priorityFilter == p,
+                            showCheckmark = true,
+                            onClick = { priorityFilter = if (priorityFilter == p) null else p },
+                        )
+                    }
+                }
+
+                Text("Trade", style = MaterialTheme.typography.labelMedium, color = colors.muted)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    JobsiteFilterChip(
+                        label = "All",
+                        selected = tradeFilter == null,
+                        onClick = { tradeFilter = null },
+                    )
+                    allTrades.forEach { t ->
+                        JobsiteFilterChip(
+                            label = t,
+                            selected = tradeFilter == t,
+                            showCheckmark = true,
+                            onClick = { tradeFilter = if (tradeFilter == t) null else t },
+                        )
+                    }
+                }
+
+                ToggleRow("Show recently deleted items", showDeleted) { showDeleted = it }
+
+                JobsitePrimaryButton(
+                    text = "Apply Filters",
+                    onClick = { showFilterSheet = false },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(8.dp))
+            }
+        }
+    }
+
+    // Native M3 Export PDF / CSV Bottom Sheet
+    if (showExportSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { if (!exporting) showExportSheet = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = colors.card,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text("Export Punch List", style = MaterialTheme.typography.titleLarge, color = colors.onCanvas)
+                ToggleRow("Open & In Progress only", exportOpenOnly) { exportOpenOnly = it }
+                ToggleRow("Include draft items", exportIncludeDrafts) { exportIncludeDrafts = it }
+                ToggleRow("Include deleted items", exportShowDeleted) { exportShowDeleted = it }
+                ToggleRow("Include Updates & History in PDF", exportShowHistory) { exportShowHistory = it }
+
+                Text("Filter by trade (optional)", style = MaterialTheme.typography.labelMedium, color = colors.muted)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    JobsiteFilterChip(
+                        label = "All trades",
+                        selected = exportTrade == null,
+                        onClick = { exportTrade = null },
+                    )
+                    allTrades.forEach { t ->
+                        JobsiteFilterChip(
+                            label = t,
+                            selected = exportTrade == t,
+                            showCheckmark = true,
+                            onClick = { exportTrade = if (exportTrade == t) null else t },
+                        )
+                    }
+                }
+
+                if (exportReady != null) {
+                    val r = exportReady!!
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = SafetyOrange.copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, SafetyOrange.copy(alpha = 0.5f)),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(r.file.name, style = MaterialTheme.typography.labelMedium, color = colors.onCanvas)
+                            Text(
+                                buildString {
+                                    append("${r.itemCount} items")
+                                    if (r.pageCount != null) append(" · ${r.pageCount} pages")
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.muted,
+                            )
+                            JobsitePrimaryButton(
+                                text = "Share / Save File",
+                                onClick = { shareExportFile(context, r) },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    JobsiteOutlinedButton(
+                        text = if (exporting) "Working…" else "Export CSV",
+                        enabled = !exporting,
+                        onClick = {
+                            scope.launch {
+                                exporting = true
+                                try {
+                                    val opts = ExportOptions(
+                                        openOnly = exportOpenOnly,
+                                        includeDrafts = exportIncludeDrafts,
+                                        tradeFilter = exportTrade,
+                                        includeDeleted = exportShowDeleted,
+                                        showHistory = exportShowHistory,
+                                    )
+                                    val res = onExportCsv(opts)
+                                    exportReady = res
+                                    if (res != null) shareExportFile(context, res)
+                                } finally {
+                                    exporting = false
+                                }
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                    JobsitePrimaryButton(
+                        text = if (exporting) "Working…" else "Export PDF",
+                        enabled = !exporting,
+                        onClick = {
+                            scope.launch {
+                                exporting = true
+                                try {
+                                    val opts = ExportOptions(
+                                        openOnly = exportOpenOnly,
+                                        includeDrafts = exportIncludeDrafts,
+                                        tradeFilter = exportTrade,
+                                        includeDeleted = exportShowDeleted,
+                                        showHistory = exportShowHistory,
+                                    )
+                                    val res = onExportPdf(opts)
+                                    exportReady = res
+                                    if (res != null) shareExportFile(context, res)
+                                } finally {
+                                    exporting = false
+                                }
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+            }
+        }
+    }
+
+    // Bulk Dialogs (including native DatePickerDialog for Bulk Due Date!)
+    when (bulkDialog) {
+        BulkDialogKind.STATUS -> AlertDialog(
+            onDismissRequest = { bulkDialog = null },
+            containerColor = colors.card,
+            title = { Text("Set status for ${selectedIds.size} items", color = colors.onCanvas) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PunchStatus.entries.forEach { st ->
+                        JobsiteOutlinedButton(
+                            text = st.label,
+                            onClick = {
+                                onBulkUpdate(selectedIds.toList(), null, null, st, null, null, null, false)
+                                bulkDialog = null
+                                exitSelection()
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { bulkDialog = null }) { Text("Cancel", color = colors.muted) } },
+        )
+
+        BulkDialogKind.PRIORITY -> AlertDialog(
+            onDismissRequest = { bulkDialog = null },
+            containerColor = colors.card,
+            title = { Text("Set priority for ${selectedIds.size} items", color = colors.onCanvas) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PunchPriority.entries.forEach { pr ->
+                        JobsiteOutlinedButton(
+                            text = pr.label,
+                            onClick = {
+                                onBulkUpdate(selectedIds.toList(), null, pr, null, null, null, null, false)
+                                bulkDialog = null
+                                exitSelection()
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { bulkDialog = null }) { Text("Cancel", color = colors.muted) } },
+        )
+
+        BulkDialogKind.LOCATION -> AlertDialog(
+            onDismissRequest = { bulkDialog = null },
+            containerColor = colors.card,
+            title = { Text("Set location", color = colors.onCanvas) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    JobsiteInput(
+                        label = "Location / Room",
+                        value = locationDraft,
+                        onValueChange = { locationDraft = it },
+                        placeholder = "e.g. Exam Room 214",
+                    )
+                    if (projectLocations.isNotEmpty()) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            projectLocations.take(6).forEach { loc ->
+                                JobsiteFilterChip(
+                                    label = loc,
+                                    selected = locationDraft.equals(loc, ignoreCase = true),
+                                    onClick = { locationDraft = loc },
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onBulkUpdate(selectedIds.toList(), locationDraft.trim(), null, null, null, null, null, false)
+                        bulkDialog = null
+                        exitSelection()
+                    },
+                ) { Text("Apply", color = SafetyOrange) }
+            },
+            dismissButton = { TextButton(onClick = { bulkDialog = null }) { Text("Cancel", color = colors.muted) } },
+        )
+
+        BulkDialogKind.TRADES -> AlertDialog(
+            onDismissRequest = { bulkDialog = null },
+            containerColor = colors.card,
+            title = { Text("Set trades", color = colors.onCanvas) },
+            text = {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    allTrades.forEach { t ->
+                        JobsiteFilterChip(
+                            label = t,
+                            selected = t in tradesDraft,
+                            showCheckmark = true,
+                            onClick = {
+                                tradesDraft = if (t in tradesDraft) tradesDraft - t else tradesDraft + t
+                            },
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onBulkUpdate(
+                            selectedIds.toList(), null, null, null,
+                            tradesDraft.toList().ifEmpty { listOf("General") },
+                            null, null, false,
+                        )
+                        bulkDialog = null
+                        exitSelection()
+                    },
+                ) { Text("Apply", color = SafetyOrange) }
+            },
+            dismissButton = { TextButton(onClick = { bulkDialog = null }) { Text("Cancel", color = colors.muted) } },
+        )
+
+        BulkDialogKind.SUBS -> AlertDialog(
+            onDismissRequest = { bulkDialog = null },
+            containerColor = colors.card,
+            title = { Text("Assign subcontractors", color = colors.onCanvas) },
+            text = {
+                if (project.subcontractors.isEmpty()) {
+                    Text("No subcontractors configured in Project Settings yet.", color = colors.muted)
+                } else {
+                    Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                        project.subcontractors.forEach { sub ->
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Checkbox(
+                                    checked = sub in subsDraft,
+                                    onCheckedChange = { checked ->
+                                        subsDraft = if (checked) subsDraft + sub else subsDraft - sub
+                                    },
+                                    colors = CheckboxDefaults.colors(checkedColor = SafetyOrange),
+                                )
+                                Text(sub, color = colors.onCanvas)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onBulkUpdate(selectedIds.toList(), null, null, null, null, subsDraft.toList(), null, false)
+                        bulkDialog = null
+                        exitSelection()
+                    },
+                ) { Text("Apply", color = SafetyOrange) }
+            },
+            dismissButton = { TextButton(onClick = { bulkDialog = null }) { Text("Cancel", color = colors.muted) } },
+        )
+
+        BulkDialogKind.DUE_DATE -> JobsiteDatePickerDialog(
+            initialIsoDate = null,
+            onDismiss = { bulkDialog = null },
+            onConfirm = { iso ->
+                onBulkUpdate(selectedIds.toList(), null, null, null, null, null, iso, true)
+                bulkDialog = null
+                exitSelection()
+            },
+        )
+
+        BulkDialogKind.DELETE -> AlertDialog(
+            onDismissRequest = { bulkDialog = null },
+            containerColor = colors.card,
+            title = {
+                Text(
+                    if (selectedIds.size == 1) "Delete 1 item?" else "Delete ${selectedIds.size} items?",
+                    color = colors.onCanvas,
+                )
+            },
+            text = {
+                Text(
+                    if (selectedIds.size == 1) "This item will move to Recently Deleted for 30 days."
+                    else "These ${selectedIds.size} items will move to Recently Deleted for 30 days.",
+                    color = colors.muted,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val ids = selectedIds.toList()
+                        bulkDialog = null
+                        onBulkDelete(ids)
+                        exitSelection()
+                    },
+                ) { Text("Delete", color = colors.danger) }
+            },
+            dismissButton = { TextButton(onClick = { bulkDialog = null }) { Text("Cancel", color = colors.muted) } },
+        )
+
+        null -> Unit
+    }
+}
+
+@Composable
+private fun StatusCountChip(
+    status: PunchStatus,
+    count: Int,
+    active: Boolean,
+    dimmed: Boolean,
+    onClick: () -> Unit,
+) {
+    val colors = LocalJobsiteColors.current
+    val col = status.color()
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(10.dp),
+        color = if (active) col.copy(alpha = 0.2f) else Color.Transparent,
+        border = BorderStroke(1.dp, if (active) col.copy(alpha = 0.6f) else Color.Transparent),
+        modifier = Modifier.alpha(if (dimmed) 0.55f else 1f),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Text(status.label, style = MaterialTheme.typography.labelMedium, color = colors.muted)
+            Text(
+                count.toString(),
+                style = MaterialTheme.typography.labelLarge,
+                fontFamily = JetBrainsMonoFontFamily,
+                color = col,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ToggleRow(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    val colors = LocalJobsiteColors.current
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = colors.onCanvas, modifier = Modifier.weight(1f))
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(checkedTrackColor = SafetyOrange),
+        )
+    }
+}
