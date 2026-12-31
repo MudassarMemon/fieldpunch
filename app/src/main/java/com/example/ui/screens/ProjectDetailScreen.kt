@@ -3,12 +3,15 @@ package com.example.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -41,6 +44,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.IosShare
 import androidx.compose.material.icons.filled.PhotoCamera
@@ -94,6 +98,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -525,9 +530,9 @@ fun ProjectDetailScreen(
                                 color = SafetyOrange,
                                 trackColor = colors.hairline,
                             )
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
                                 StatusCountChip(
                                     status = PunchStatus.DRAFT,
@@ -537,6 +542,7 @@ fun ProjectDetailScreen(
                                     onClick = {
                                         statusFilter = if (statusFilter == PunchStatus.DRAFT) null else PunchStatus.DRAFT
                                     },
+                                    modifier = Modifier.weight(1f),
                                 )
                                 StatusCountChip(
                                     status = PunchStatus.OPEN,
@@ -546,6 +552,7 @@ fun ProjectDetailScreen(
                                     onClick = {
                                         statusFilter = if (statusFilter == PunchStatus.OPEN) null else PunchStatus.OPEN
                                     },
+                                    modifier = Modifier.weight(1f),
                                 )
                                 StatusCountChip(
                                     status = PunchStatus.IN_PROGRESS,
@@ -555,6 +562,7 @@ fun ProjectDetailScreen(
                                     onClick = {
                                         statusFilter = if (statusFilter == PunchStatus.IN_PROGRESS) null else PunchStatus.IN_PROGRESS
                                     },
+                                    modifier = Modifier.weight(1f),
                                 )
                                 StatusCountChip(
                                     status = PunchStatus.CLOSED,
@@ -564,6 +572,7 @@ fun ProjectDetailScreen(
                                     onClick = {
                                         statusFilter = if (statusFilter == PunchStatus.CLOSED) null else PunchStatus.CLOSED
                                     },
+                                    modifier = Modifier.weight(1f),
                                 )
                             }
                         }
@@ -580,7 +589,15 @@ fun ProjectDetailScreen(
                         OutlinedTextField(
                             value = query,
                             onValueChange = { query = it },
-                            placeholder = { Text("Search #item, title, room, trade...", color = colors.muted) },
+                            placeholder = {
+                                Text(
+                                    text = "Search items",
+                                    color = colors.muted,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            },
                             leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = colors.muted) },
                             trailingIcon = if (query.isNotEmpty()) {
                                 {
@@ -590,6 +607,7 @@ fun ProjectDetailScreen(
                                 }
                             } else null,
                             singleLine = true,
+                            maxLines = 1,
                             shape = RoundedCornerShape(14.dp),
                             colors = OutlinedTextFieldDefaults.colors(
                                 focusedContainerColor = colors.input,
@@ -866,18 +884,23 @@ fun ProjectDetailScreen(
                                             }
 
                                             Row(
+                                                modifier = Modifier.fillMaxWidth(),
                                                 verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
                                             ) {
                                                 if (isDeleted) {
                                                     Surface(
                                                         shape = RoundedCornerShape(8.dp),
                                                         color = colors.danger.copy(alpha = 0.16f),
+                                                        modifier = Modifier.weight(1f, fill = false),
                                                     ) {
                                                         Text(
                                                             text = "Deleted · ${deletedCompactLabel(item.deletedAt)}",
                                                             color = colors.danger,
                                                             style = MaterialTheme.typography.labelSmall,
+                                                            maxLines = 1,
+                                                            softWrap = false,
+                                                            overflow = TextOverflow.Ellipsis,
                                                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                                                         )
                                                     }
@@ -887,7 +910,13 @@ fun ProjectDetailScreen(
                                                     ) {
                                                         Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(14.dp))
                                                         Spacer(Modifier.width(4.dp))
-                                                        Text("Restore", color = SafetyOrange, style = MaterialTheme.typography.labelSmall)
+                                                        Text(
+                                                            "Restore",
+                                                            color = SafetyOrange,
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            maxLines = 1,
+                                                            softWrap = false,
+                                                        )
                                                     }
                                                 } else {
                                                     StatusPill(
@@ -906,6 +935,10 @@ fun ProjectDetailScreen(
                                                             style = MaterialTheme.typography.labelSmall,
                                                             fontFamily = JetBrainsMonoFontFamily,
                                                             color = colors.muted,
+                                                            maxLines = 1,
+                                                            softWrap = false,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                            modifier = Modifier.weight(1f, fill = false),
                                                         )
                                                     }
                                                 }
@@ -1102,6 +1135,7 @@ fun ProjectDetailScreen(
 
     // Native M3 Export PDF / CSV Bottom Sheet
     if (showExportSheet) {
+        var exportTradesExpanded by remember { mutableStateOf(false) }
         val consumeUpwardOverscroll = remember {
             object : NestedScrollConnection {
                 override fun onPostScroll(
@@ -1157,21 +1191,68 @@ fun ProjectDetailScreen(
                         }
                     }
                     item(key = "export_trades") {
+                        val selectedTradeCount = if (exportTrade != null) 1 else 0
+                        val chevronRotation by animateFloatAsState(
+                            targetValue = if (exportTradesExpanded) 180f else 0f,
+                            label = "export_trades_chevron",
+                        )
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("Filter by trade (optional)", style = MaterialTheme.typography.labelMedium, color = colors.muted)
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                JobsiteFilterChip(
-                                    label = "All trades",
-                                    selected = exportTrade == null,
-                                    onClick = { exportTrade = null },
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { exportTradesExpanded = !exportTradesExpanded }
+                                    .padding(vertical = 8.dp)
+                                    .testTag("export_trade_filter_header"),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = "Filter by trade (optional)",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = colors.muted,
+                                    modifier = Modifier.weight(1f),
                                 )
-                                allTrades.forEach { t ->
-                                    JobsiteFilterChip(
-                                        label = t,
-                                        selected = exportTrade == t,
-                                        showCheckmark = true,
-                                        onClick = { exportTrade = if (exportTrade == t) null else t },
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    if (!exportTradesExpanded && selectedTradeCount > 0) {
+                                        Text(
+                                            text = "$selectedTradeCount selected",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = SafetyOrange,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                    }
+                                    Icon(
+                                        imageVector = Icons.Default.ExpandMore,
+                                        contentDescription = if (exportTradesExpanded) "Collapse trade filter" else "Expand trade filter",
+                                        tint = colors.muted,
+                                        modifier = Modifier
+                                            .size(20.dp)
+                                            .rotate(chevronRotation),
                                     )
+                                }
+                            }
+                            AnimatedVisibility(visible = exportTradesExpanded) {
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    JobsiteFilterChip(
+                                        label = "All trades",
+                                        selected = exportTrade == null,
+                                        onClick = { exportTrade = null },
+                                    )
+                                    allTrades.forEach { t ->
+                                        JobsiteFilterChip(
+                                            label = t,
+                                            selected = exportTrade == t,
+                                            showCheckmark = true,
+                                            onClick = { exportTrade = if (exportTrade == t) null else t },
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1562,6 +1643,7 @@ private fun StatusCountChip(
     active: Boolean,
     dimmed: Boolean,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val colors = LocalJobsiteColors.current
     val col = status.color()
@@ -1570,20 +1652,31 @@ private fun StatusCountChip(
         shape = RoundedCornerShape(10.dp),
         color = if (active) col.copy(alpha = 0.2f) else Color.Transparent,
         border = BorderStroke(1.dp, if (active) col.copy(alpha = 0.6f) else Color.Transparent),
-        modifier = Modifier.alpha(if (dimmed) 0.55f else 1f),
+        modifier = modifier.alpha(if (dimmed) 0.55f else 1f),
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp, vertical = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            Text(status.label, style = MaterialTheme.typography.labelMedium, color = colors.muted)
             Text(
-                count.toString(),
+                text = count.toString(),
                 style = MaterialTheme.typography.labelLarge,
                 fontFamily = JetBrainsMonoFontFamily,
                 color = col,
                 fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false,
+            )
+            Text(
+                text = status.label,
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.muted,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
