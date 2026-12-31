@@ -10,10 +10,9 @@ import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.RectF
 import android.graphics.Typeface
-import androidx.core.content.res.ResourcesCompat
-import com.example.R
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.Locale
 import java.util.UUID
 import kotlin.math.PI
 import kotlin.math.abs
@@ -53,14 +52,15 @@ enum class MarkupHandle {
 }
 
 enum class MarkupFontFamily(val wire: String, val label: String) {
-    HAND("hand", "Hand"),
     SANS("sans", "Sans"),
     SERIF("serif", "Serif"),
     MONO("mono", "Mono");
 
     companion object {
-        fun parse(value: String): MarkupFontFamily =
-            entries.firstOrNull { it.wire == value } ?: HAND
+        fun parse(value: String): MarkupFontFamily = when (value.lowercase(Locale.US)) {
+            "hand" -> SANS
+            else -> entries.firstOrNull { it.wire == value.lowercase(Locale.US) } ?: SANS
+        }
     }
 }
 
@@ -172,7 +172,7 @@ sealed interface MarkupAnnotation {
         val bold: Boolean = false,
         val italic: Boolean = false,
         val underline: Boolean = false,
-        val font: MarkupFontFamily = MarkupFontFamily.HAND,
+        val font: MarkupFontFamily = MarkupFontFamily.SANS,
         override val erasures: List<MarkupErase> = emptyList(),
     ) : MarkupAnnotation
 }
@@ -354,7 +354,7 @@ fun decodeMarkup(json: String): List<MarkupAnnotation> {
                         bold = obj.optBoolean("bold", false),
                         italic = obj.optBoolean("italic", false),
                         underline = obj.optBoolean("underline", false),
-                        font = MarkupFontFamily.parse(obj.optString("font", "hand")),
+                        font = MarkupFontFamily.parse(obj.optString("font", "sans")),
                         erasures = erasures,
                     )
                 )
@@ -497,9 +497,6 @@ internal fun resolveTypeface(context: Context?, font: MarkupFontFamily, bold: Bo
         else -> Typeface.NORMAL
     }
     val base = when (font) {
-        MarkupFontFamily.HAND -> context?.let {
-            runCatching { ResourcesCompat.getFont(it, R.font.patrick_hand_regular) }.getOrNull()
-        } ?: Typeface.SANS_SERIF
         MarkupFontFamily.SANS -> Typeface.SANS_SERIF
         MarkupFontFamily.SERIF -> Typeface.SERIF
         MarkupFontFamily.MONO -> Typeface.MONOSPACE

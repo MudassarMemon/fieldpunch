@@ -74,7 +74,7 @@ private fun calloutText(
     scale = scale,
     backgroundColorHex = bgHex,
     bold = true,
-    font = MarkupFontFamily.HAND,
+    font = MarkupFontFamily.SANS,
 )
 
 private fun buildSampleItems(now: Long): List<SampleItemSpec> = listOf(

@@ -169,6 +169,19 @@ class ItemFormDraftRetentionTest {
 
     @Test
     fun `markup text font family persists through markupJson encode and decode`() {
+        assertEquals(
+            listOf(MarkupFontFamily.SANS, MarkupFontFamily.SERIF, MarkupFontFamily.MONO),
+            MarkupFontFamily.entries,
+        )
+        val defaultText = MarkupAnnotation.Text(
+            id = "t_default",
+            colorHex = "#FFFFFF",
+            x = 0.1f,
+            y = 0.1f,
+            text = "Default",
+        )
+        assertEquals(MarkupFontFamily.SANS, defaultText.font)
+
         val annotations = MarkupFontFamily.entries.mapIndexed { idx, font ->
             MarkupAnnotation.Text(
                 id = "t_$idx",
@@ -186,5 +199,34 @@ class ItemFormDraftRetentionTest {
         MarkupFontFamily.entries.forEachIndexed { idx, expectedFont ->
             assertEquals(expectedFont, decoded[idx].font)
         }
+    }
+
+    @Test
+    fun `legacy hand font in saved markupJson decodes cleanly to Sans`() {
+        val legacyJson = """
+            [
+              {
+                "id": "m_legacy",
+                "type": "text",
+                "color": "#FFFFFF",
+                "x": 0.2,
+                "y": 0.3,
+                "text": "Legacy note",
+                "scale": 1.0,
+                "backgroundColor": "#CC111317",
+                "bold": true,
+                "italic": false,
+                "underline": false,
+                "font": "hand",
+                "erasures": []
+              }
+            ]
+        """.trimIndent()
+        val decoded = decodeMarkup(legacyJson).filterIsInstance<MarkupAnnotation.Text>()
+        assertEquals(1, decoded.size)
+        assertEquals(MarkupFontFamily.SANS, decoded.first().font)
+        assertEquals("Legacy note", decoded.first().text)
+        assertEquals(MarkupFontFamily.SANS, MarkupFontFamily.parse("hand"))
+        assertEquals(MarkupFontFamily.SANS, MarkupFontFamily.parse("unknown"))
     }
 }

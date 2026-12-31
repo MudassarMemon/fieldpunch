@@ -15,14 +15,18 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -89,6 +93,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.markup.DEFAULT_ERASER_RADIUS
 import com.example.markup.DEFAULT_STROKE_WIDTH
@@ -112,11 +117,9 @@ import com.example.markup.hitTestList
 import com.example.markup.moveAnnotation
 import com.example.markup.parseColorHex
 import com.example.markup.resizeAnnotationHandle
-import com.example.ui.components.JobsiteFilterChip
 import com.example.ui.components.JobsiteInput
 import com.example.ui.components.JobsiteTopBar
 import com.example.ui.theme.LocalJobsiteColors
-import com.example.ui.theme.PatrickHandFontFamily
 import com.example.ui.theme.SafetyOrange
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -126,7 +129,7 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun PhotoMarkupScreen(
     originalPath: String,
@@ -159,7 +162,7 @@ fun PhotoMarkupScreen(
     var strokeWidth by remember { mutableFloatStateOf(DEFAULT_STROKE_WIDTH) }
     var eraserRadius by remember { mutableFloatStateOf(DEFAULT_ERASER_RADIUS) }
 
-    var textFont by remember { mutableStateOf(MarkupFontFamily.HAND) }
+    var textFont by remember { mutableStateOf(MarkupFontFamily.SANS) }
     var textBgHex by remember { mutableStateOf("#CC111317") }
     var textBold by remember { mutableStateOf(false) }
     var textItalic by remember { mutableStateOf(false) }
@@ -339,71 +342,124 @@ fun PhotoMarkupScreen(
                         val activeBold = selectedTextAnn?.bold ?: textBold
                         val activeItalic = selectedTextAnn?.italic ?: textItalic
                         val activeUnderline = selectedTextAnn?.underline ?: textUnderline
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                        val activeBgHex = selectedTextAnn?.backgroundColorHex ?: textBgHex
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Text(
-                                text = "Font",
-                                color = Color(0xFFD1D5DB),
-                                style = MaterialTheme.typography.labelMedium,
-                                modifier = Modifier.padding(end = 2.dp),
-                            )
-                            MarkupFontFamily.entries.forEach { f ->
-                                DarkToolbarChip(
-                                    label = f.label,
-                                    selected = activeFont == f,
-                                    fontFamily = f.toComposeFontFamily(),
-                                    onClick = {
-                                        textFont = f
-                                        updateSelectedText { it.copy(font = f) }
-                                    },
-                                    modifier = Modifier.testTag("markup_font_${f.wire}"),
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "Font",
+                                    color = Color(0xFFD1D5DB),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    modifier = Modifier.width(38.dp),
                                 )
+                                MarkupFontFamily.entries.forEach { f ->
+                                    DarkToolbarChip(
+                                        label = f.label,
+                                        selected = activeFont == f,
+                                        fontFamily = f.toComposeFontFamily(),
+                                        onClick = {
+                                            textFont = f
+                                            updateSelectedText { it.copy(font = f) }
+                                        },
+                                        modifier = Modifier.testTag("markup_font_${f.wire}"),
+                                    )
+                                }
                             }
-                            DarkToolbarChip(
-                                label = "B",
-                                selected = activeBold,
-                                fontWeight = FontWeight.Bold,
-                                onClick = {
-                                    val next = !activeBold
-                                    textBold = next
-                                    updateSelectedText { it.copy(bold = next) }
-                                },
-                            )
-                            DarkToolbarChip(
-                                label = "I",
-                                selected = activeItalic,
-                                fontStyle = FontStyle.Italic,
-                                onClick = {
-                                    val next = !activeItalic
-                                    textItalic = next
-                                    updateSelectedText { it.copy(italic = next) }
-                                },
-                            )
-                            DarkToolbarChip(
-                                label = "U",
-                                selected = activeUnderline,
-                                textDecoration = TextDecoration.Underline,
-                                onClick = {
-                                    val next = !activeUnderline
-                                    textUnderline = next
-                                    updateSelectedText { it.copy(underline = next) }
-                                },
-                            )
-                            if (selectedTextAnn != null) {
-                                DarkToolbarChip(
-                                    label = "Edit",
-                                    selected = false,
-                                    onClick = {
-                                        syncTextStateFrom(selectedTextAnn)
-                                        editingTextId = selectedTextAnn.id
-                                        textDraft = selectedTextAnn.text
-                                    },
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "Style",
+                                    color = Color(0xFFD1D5DB),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    modifier = Modifier.width(38.dp),
                                 )
+                                StyleToggleChip(
+                                    label = "B",
+                                    selected = activeBold,
+                                    isDarkSurface = true,
+                                    fontWeight = FontWeight.Bold,
+                                    onClick = {
+                                        val next = !activeBold
+                                        textBold = next
+                                        updateSelectedText { it.copy(bold = next) }
+                                    },
+                                    modifier = Modifier.testTag("markup_style_bold"),
+                                )
+                                StyleToggleChip(
+                                    label = "I",
+                                    selected = activeItalic,
+                                    isDarkSurface = true,
+                                    fontStyle = FontStyle.Italic,
+                                    onClick = {
+                                        val next = !activeItalic
+                                        textItalic = next
+                                        updateSelectedText { it.copy(italic = next) }
+                                    },
+                                    modifier = Modifier.testTag("markup_style_italic"),
+                                )
+                                StyleToggleChip(
+                                    label = "U",
+                                    selected = activeUnderline,
+                                    isDarkSurface = true,
+                                    textDecoration = TextDecoration.Underline,
+                                    onClick = {
+                                        val next = !activeUnderline
+                                        textUnderline = next
+                                        updateSelectedText { it.copy(underline = next) }
+                                    },
+                                    modifier = Modifier.testTag("markup_style_underline"),
+                                )
+                                if (selectedTextAnn != null) {
+                                    Spacer(Modifier.weight(1f))
+                                    DarkToolbarChip(
+                                        label = "Edit",
+                                        selected = false,
+                                        onClick = {
+                                            syncTextStateFrom(selectedTextAnn)
+                                            editingTextId = selectedTextAnn.id
+                                            textDraft = selectedTextAnn.text
+                                        },
+                                    )
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "Bg",
+                                    color = Color(0xFFD1D5DB),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    modifier = Modifier.width(38.dp),
+                                )
+                                FlowRow(
+                                    modifier = Modifier.weight(1f),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    MARKUP_BACKGROUNDS.forEach { (label, hex) ->
+                                        BackgroundColorSwatch(
+                                            label = label,
+                                            hex = hex,
+                                            selected = activeBgHex == hex,
+                                            isDarkSurface = true,
+                                            onClick = {
+                                                textBgHex = hex
+                                                updateSelectedText { it.copy(backgroundColorHex = hex) }
+                                            },
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -697,47 +753,78 @@ fun PhotoMarkupScreen(
                         singleLine = false,
                         minLines = 2,
                     )
-                    Text("Font", style = MaterialTheme.typography.labelSmall, color = colors.muted)
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        MarkupFontFamily.entries.forEach { f ->
-                            val isSel = textFont == f
-                            Surface(
-                                onClick = { textFont = f },
-                                shape = RoundedCornerShape(10.dp),
-                                color = if (isSel) SafetyOrange.copy(alpha = if (colors.isDark) 0.24f else 0.14f) else colors.input,
-                                border = BorderStroke(1.dp, if (isSel) SafetyOrange else colors.hairline),
-                                modifier = Modifier.testTag("dialog_font_${f.wire}"),
-                            ) {
-                                Text(
-                                    text = f.label,
-                                    fontFamily = f.toComposeFontFamily(),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = if (isSel) {
-                                        if (colors.isDark) Color.White else Color(0xFFC2410C)
-                                    } else colors.onCanvas,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                )
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Font", style = MaterialTheme.typography.labelSmall, color = colors.muted)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            MarkupFontFamily.entries.forEach { f ->
+                                val isSel = textFont == f
+                                Surface(
+                                    onClick = { textFont = f },
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (isSel) SafetyOrange.copy(alpha = if (colors.isDark) 0.24f else 0.14f) else colors.input,
+                                    border = BorderStroke(if (isSel) 1.5.dp else 1.dp, if (isSel) SafetyOrange else colors.hairline),
+                                    modifier = Modifier.testTag("dialog_font_${f.wire}"),
+                                ) {
+                                    Text(
+                                        text = f.label,
+                                        fontFamily = f.toComposeFontFamily(),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = if (isSel) {
+                                            if (colors.isDark) Color.White else Color(0xFFC2410C)
+                                        } else colors.onCanvas,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    )
+                                }
                             }
                         }
-                    }
-                    Text("Style", style = MaterialTheme.typography.labelSmall, color = colors.muted)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        JobsiteFilterChip(label = "B", selected = textBold, onClick = { textBold = !textBold })
-                        JobsiteFilterChip(label = "I", selected = textItalic, onClick = { textItalic = !textItalic })
-                        JobsiteFilterChip(label = "U", selected = textUnderline, onClick = { textUnderline = !textUnderline })
+                        Text("Style", style = MaterialTheme.typography.labelSmall, color = colors.muted)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            StyleToggleChip(
+                                label = "B",
+                                selected = textBold,
+                                isDarkSurface = false,
+                                fontWeight = FontWeight.Bold,
+                                onClick = { textBold = !textBold },
+                                modifier = Modifier.testTag("dialog_style_bold"),
+                            )
+                            StyleToggleChip(
+                                label = "I",
+                                selected = textItalic,
+                                isDarkSurface = false,
+                                fontStyle = FontStyle.Italic,
+                                onClick = { textItalic = !textItalic },
+                                modifier = Modifier.testTag("dialog_style_italic"),
+                            )
+                            StyleToggleChip(
+                                label = "U",
+                                selected = textUnderline,
+                                isDarkSurface = false,
+                                textDecoration = TextDecoration.Underline,
+                                onClick = { textUnderline = !textUnderline },
+                                modifier = Modifier.testTag("dialog_style_underline"),
+                            )
+                        }
                     }
                     Text("Background", style = MaterialTheme.typography.labelSmall, color = colors.muted)
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         MARKUP_BACKGROUNDS.forEach { (label, hex) ->
-                            JobsiteFilterChip(
+                            BackgroundColorSwatch(
                                 label = label,
+                                hex = hex,
                                 selected = textBgHex == hex,
+                                isDarkSurface = false,
                                 onClick = { textBgHex = hex },
                             )
                         }
@@ -841,7 +928,6 @@ fun PhotoMarkupScreen(
 }
 
 private fun MarkupFontFamily.toComposeFontFamily(): FontFamily = when (this) {
-    MarkupFontFamily.HAND -> PatrickHandFontFamily
     MarkupFontFamily.SANS -> FontFamily.SansSerif
     MarkupFontFamily.SERIF -> FontFamily.Serif
     MarkupFontFamily.MONO -> FontFamily.Monospace
@@ -957,6 +1043,129 @@ private fun ShapeIconButton(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun StyleToggleChip(
+    label: String,
+    selected: Boolean,
+    isDarkSurface: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    fontWeight: FontWeight = FontWeight.Normal,
+    fontStyle: FontStyle = FontStyle.Normal,
+    textDecoration: TextDecoration = TextDecoration.None,
+) {
+    val colors = LocalJobsiteColors.current
+    val bgColor = when {
+        selected -> SafetyOrange
+        isDarkSurface -> Color.White.copy(alpha = 0.08f)
+        else -> colors.input
+    }
+    val borderColor = when {
+        selected -> SafetyOrange
+        isDarkSurface -> Color.White.copy(alpha = 0.24f)
+        else -> colors.hairline
+    }
+    val textColor = when {
+        selected -> Color.White
+        isDarkSurface -> Color(0xFFE5E7EB)
+        else -> colors.onCanvas
+    }
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(10.dp),
+        color = bgColor,
+        border = BorderStroke(width = if (selected) 1.5.dp else 1.dp, color = borderColor),
+        modifier = modifier
+            .widthIn(min = 38.dp)
+            .heightIn(min = 34.dp)
+            .semantics {
+                role = Role.Button
+                this.selected = selected
+            },
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+        ) {
+            Text(
+                text = label,
+                color = textColor,
+                fontFamily = FontFamily.Serif,
+                fontSize = 14.sp,
+                fontWeight = fontWeight,
+                fontStyle = fontStyle,
+                textDecoration = textDecoration,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
+private fun BackgroundColorSwatch(
+    label: String,
+    hex: String,
+    selected: Boolean,
+    isDarkSurface: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalJobsiteColors.current
+    val isNone = hex == "transparent"
+    val innerBorderColor = if (isDarkSurface) {
+        Color.White.copy(alpha = 0.48f)
+    } else {
+        colors.onCanvas.copy(alpha = 0.30f)
+    }
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .size(32.dp)
+            .clip(CircleShape)
+            .then(
+                if (selected) {
+                    Modifier.border(width = 2.5.dp, color = SafetyOrange, shape = CircleShape)
+                } else {
+                    Modifier
+                }
+            )
+            .semantics {
+                contentDescription = label
+                role = Role.Button
+                this.selected = selected
+            }
+            .testTag("markup_bg_${label.lowercase()}")
+            .clickable(onClick = onClick)
+            .padding(if (selected) 4.dp else 2.dp),
+    ) {
+        if (isNone) {
+            Canvas(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(CircleShape)
+                    .border(width = 1.dp, color = innerBorderColor, shape = CircleShape),
+            ) {
+                val inset = size.width * 0.18f
+                drawLine(
+                    color = Color(0xFFE53935),
+                    start = Offset(inset, size.height - inset),
+                    end = Offset(size.width - inset, inset),
+                    strokeWidth = 2.2.dp.toPx(),
+                    cap = StrokeCap.Round,
+                )
+            }
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(CircleShape)
+                    .background(Color(parseColorHex(hex)))
+                    .border(width = 1.dp, color = innerBorderColor, shape = CircleShape),
+            )
         }
     }
 }
