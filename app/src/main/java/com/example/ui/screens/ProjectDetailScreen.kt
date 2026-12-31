@@ -1,9 +1,12 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
@@ -32,6 +35,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -41,9 +45,11 @@ import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.IosShare
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.filled.SaveAlt
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
@@ -76,6 +82,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -87,9 +94,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -118,6 +129,9 @@ import com.example.data.partialCompletionLabel
 import com.example.data.summarizeCardTrades
 import com.example.export.ExportOptions
 import com.example.export.ExportResult
+import com.example.export.buildExportFileName
+import com.example.export.openExportFile
+import com.example.export.saveExportFileToUri
 import com.example.export.shareExportFile
 import com.example.ui.components.JobsiteDatePickerDialog
 import com.example.ui.components.JobsiteFilterChip
@@ -187,6 +201,7 @@ fun ProjectDetailScreen(
 
     var showFilterSheet by remember { mutableStateOf(false) }
     var showExportSheet by remember { mutableStateOf(false) }
+    var exportFileName by remember { mutableStateOf("") }
     var exportOpenOnly by remember { mutableStateOf(false) }
     var exportIncludeDrafts by remember { mutableStateOf(false) }
     var exportTrade by remember { mutableStateOf<String?>(null) }
@@ -194,6 +209,31 @@ fun ProjectDetailScreen(
     var exportShowHistory by remember { mutableStateOf(true) }
     var exporting by remember { mutableStateOf(false) }
     var exportReady by remember { mutableStateOf<ExportResult?>(null) }
+    var exportFeedback by remember { mutableStateOf<String?>(null) }
+    var exportError by remember { mutableStateOf<String?>(null) }
+
+    fun handleSaveDocumentUri(uri: android.net.Uri?) {
+        val current = exportReady ?: return
+        if (uri == null) return
+        scope.launch {
+            val saved = saveExportFileToUri(context, current.file, uri)
+            if (saved) {
+                exportError = null
+                exportFeedback = "Saved ${current.file.name}"
+            } else {
+                exportFeedback = null
+                exportError = "Couldn't save the file to the selected location. Please try again."
+            }
+        }
+    }
+
+    val savePdfLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/pdf")
+    ) { uri -> handleSaveDocumentUri(uri) }
+
+    val saveCsvLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/csv")
+    ) { uri -> handleSaveDocumentUri(uri) }
 
     var selectionMode by remember { mutableStateOf(false) }
     var selectedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
@@ -397,7 +437,10 @@ fun ProjectDetailScreen(
                     actions = {
                         IconButton(
                             onClick = {
+                                exportFileName = buildExportFileName(project.name, "pdf")
                                 exportReady = null
+                                exportFeedback = null
+                                exportError = null
                                 showExportSheet = true
                             },
                             modifier = Modifier.testTag("export_button"),
@@ -1059,126 +1102,254 @@ fun ProjectDetailScreen(
 
     // Native M3 Export PDF / CSV Bottom Sheet
     if (showExportSheet) {
+        val consumeUpwardOverscroll = remember {
+            object : NestedScrollConnection {
+                override fun onPostScroll(
+                    consumed: Offset,
+                    available: Offset,
+                    source: NestedScrollSource,
+                ): Offset {
+                    // Consume leftover upward scroll past the bottom so it does not fight the sheet drag.
+                    return if (available.y < 0f) Offset(0f, available.y) else Offset.Zero
+                }
+
+                override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                    return if (available.y < 0f) Velocity(0f, available.y) else Velocity.Zero
+                }
+            }
+        }
+
         ModalBottomSheet(
             onDismissRequest = { if (!exporting) showExportSheet = false },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             containerColor = colors.card,
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .navigationBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Text("Export Punch List", style = MaterialTheme.typography.titleLarge, color = colors.onCanvas)
-                ToggleRow("Open & In Progress only", exportOpenOnly) { exportOpenOnly = it }
-                ToggleRow("Include draft items", exportIncludeDrafts) { exportIncludeDrafts = it }
-                ToggleRow("Include deleted items", exportShowDeleted) { exportShowDeleted = it }
-                ToggleRow("Include Updates & History in PDF", exportShowHistory) { exportShowHistory = it }
-
-                Text("Filter by trade (optional)", style = MaterialTheme.typography.labelMedium, color = colors.muted)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    JobsiteFilterChip(
-                        label = "All trades",
-                        selected = exportTrade == null,
-                        onClick = { exportTrade = null },
-                    )
-                    allTrades.forEach { t ->
-                        JobsiteFilterChip(
-                            label = t,
-                            selected = exportTrade == t,
-                            showCheckmark = true,
-                            onClick = { exportTrade = if (exportTrade == t) null else t },
+            CompositionLocalProvider(LocalOverscrollFactory provides null) {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .nestedScroll(consumeUpwardOverscroll)
+                        .navigationBarsPadding(),
+                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    item(key = "export_header") {
+                        Text("Export Punch List", style = MaterialTheme.typography.titleLarge, color = colors.onCanvas)
+                    }
+                    item(key = "export_filename") {
+                        JobsiteInput(
+                            label = "File name",
+                            value = exportFileName,
+                            onValueChange = {
+                                exportFileName = it
+                                exportError = null
+                            },
+                            placeholder = buildExportFileName(project.name, "pdf"),
+                            modifier = Modifier.testTag("export_filename_input"),
                         )
                     }
-                }
+                    item(key = "export_toggles") {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            ToggleRow("Open & In Progress only", exportOpenOnly) { exportOpenOnly = it }
+                            ToggleRow("Include draft items", exportIncludeDrafts) { exportIncludeDrafts = it }
+                            ToggleRow("Include deleted items", exportShowDeleted) { exportShowDeleted = it }
+                            ToggleRow("Include Updates & History in PDF", exportShowHistory) { exportShowHistory = it }
+                        }
+                    }
+                    item(key = "export_trades") {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Filter by trade (optional)", style = MaterialTheme.typography.labelMedium, color = colors.muted)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                JobsiteFilterChip(
+                                    label = "All trades",
+                                    selected = exportTrade == null,
+                                    onClick = { exportTrade = null },
+                                )
+                                allTrades.forEach { t ->
+                                    JobsiteFilterChip(
+                                        label = t,
+                                        selected = exportTrade == t,
+                                        showCheckmark = true,
+                                        onClick = { exportTrade = if (exportTrade == t) null else t },
+                                    )
+                                }
+                            }
+                        }
+                    }
 
-                if (exportReady != null) {
-                    val r = exportReady!!
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = SafetyOrange.copy(alpha = 0.14f),
-                        border = BorderStroke(1.dp, SafetyOrange.copy(alpha = 0.5f)),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Text(r.file.name, style = MaterialTheme.typography.labelMedium, color = colors.onCanvas)
+                    if (exportError != null) {
+                        item(key = "export_error") {
                             Text(
-                                buildString {
-                                    append("${r.itemCount} items")
-                                    if (r.pageCount != null) append(" · ${r.pageCount} pages")
-                                },
+                                text = exportError!!,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = colors.muted,
-                            )
-                            JobsitePrimaryButton(
-                                text = "Share / Save File",
-                                onClick = { shareExportFile(context, r) },
-                                modifier = Modifier.fillMaxWidth(),
+                                color = colors.danger,
                             )
                         }
                     }
-                }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    JobsiteOutlinedButton(
-                        text = if (exporting) "Working…" else "Export CSV",
-                        enabled = !exporting,
-                        onClick = {
-                            scope.launch {
-                                exporting = true
-                                try {
-                                    val opts = ExportOptions(
-                                        openOnly = exportOpenOnly,
-                                        includeDrafts = exportIncludeDrafts,
-                                        tradeFilter = exportTrade,
-                                        includeDeleted = exportShowDeleted,
-                                        showHistory = exportShowHistory,
+                    if (exportFeedback != null) {
+                        item(key = "export_feedback") {
+                            Text(
+                                text = exportFeedback!!,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = SafetyOrange,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        }
+                    }
+
+                    if (exportReady != null) {
+                        item(key = "export_ready") {
+                            val r = exportReady!!
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = SafetyOrange.copy(alpha = 0.14f),
+                                border = BorderStroke(1.dp, SafetyOrange.copy(alpha = 0.5f)),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Text(r.file.name, style = MaterialTheme.typography.labelMedium, color = colors.onCanvas)
+                                    Text(
+                                        buildString {
+                                            append("${r.itemCount} items")
+                                            if (r.pageCount != null) append(" · ${r.pageCount} pages")
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.muted,
                                     )
-                                    val res = onExportCsv(opts)
-                                    exportReady = res
-                                    if (res != null) shareExportFile(context, res)
-                                } finally {
-                                    exporting = false
+                                    JobsitePrimaryButton(
+                                        text = "Save to Device",
+                                        leadingIcon = { Icon(Icons.Default.SaveAlt, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                                        onClick = {
+                                            exportError = null
+                                            exportFeedback = null
+                                            if (r.mimeType == "application/pdf") {
+                                                savePdfLauncher.launch(r.file.name)
+                                            } else {
+                                                saveCsvLauncher.launch(r.file.name)
+                                            }
+                                        },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("export_save_device_button"),
+                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        JobsiteOutlinedButton(
+                                            text = "Share",
+                                            leadingIcon = { Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                                            onClick = {
+                                                exportFeedback = null
+                                                val ok = shareExportFile(context, r)
+                                                exportError = if (ok) null else "Couldn't open the share sheet."
+                                            },
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .testTag("export_share_button"),
+                                        )
+                                        JobsiteOutlinedButton(
+                                            text = "Open",
+                                            leadingIcon = { Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                                            onClick = {
+                                                exportFeedback = null
+                                                val opened = openExportFile(context, r)
+                                                if (!opened) {
+                                                    val kind = if (r.mimeType == "application/pdf") "PDF" else "CSV"
+                                                    exportError = "No app installed to open $kind files. Use Save to Device or Share instead."
+                                                } else {
+                                                    exportError = null
+                                                }
+                                            },
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .testTag("export_open_button"),
+                                        )
+                                    }
                                 }
                             }
-                        },
-                        modifier = Modifier.weight(1f),
-                    )
-                    JobsitePrimaryButton(
-                        text = if (exporting) "Working…" else "Export PDF",
-                        enabled = !exporting,
-                        onClick = {
-                            scope.launch {
-                                exporting = true
-                                try {
-                                    val opts = ExportOptions(
-                                        openOnly = exportOpenOnly,
-                                        includeDrafts = exportIncludeDrafts,
-                                        tradeFilter = exportTrade,
-                                        includeDeleted = exportShowDeleted,
-                                        showHistory = exportShowHistory,
-                                    )
-                                    val res = onExportPdf(opts)
-                                    exportReady = res
-                                    if (res != null) shareExportFile(context, res)
-                                } finally {
-                                    exporting = false
-                                }
-                            }
-                        },
-                        modifier = Modifier.weight(1f),
-                    )
+                        }
+                    }
+
+                    item(key = "export_actions") {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            JobsiteOutlinedButton(
+                                text = if (exporting) "Working…" else "Export CSV",
+                                enabled = !exporting,
+                                onClick = {
+                                    scope.launch {
+                                        exporting = true
+                                        exportError = null
+                                        exportFeedback = null
+                                        try {
+                                            val opts = ExportOptions(
+                                                openOnly = exportOpenOnly,
+                                                includeDrafts = exportIncludeDrafts,
+                                                tradeFilter = exportTrade,
+                                                includeDeleted = exportShowDeleted,
+                                                showHistory = exportShowHistory,
+                                                fileName = exportFileName,
+                                            )
+                                            val res = runCatching { onExportCsv(opts) }.getOrNull()
+                                            if (res != null) {
+                                                exportReady = res
+                                            } else {
+                                                exportError = "Couldn't generate CSV file. Please try again."
+                                            }
+                                        } finally {
+                                            exporting = false
+                                        }
+                                    }
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("export_csv_button"),
+                            )
+                            JobsitePrimaryButton(
+                                text = if (exporting) "Working…" else "Export PDF",
+                                enabled = !exporting,
+                                onClick = {
+                                    scope.launch {
+                                        exporting = true
+                                        exportError = null
+                                        exportFeedback = null
+                                        try {
+                                            val opts = ExportOptions(
+                                                openOnly = exportOpenOnly,
+                                                includeDrafts = exportIncludeDrafts,
+                                                tradeFilter = exportTrade,
+                                                includeDeleted = exportShowDeleted,
+                                                showHistory = exportShowHistory,
+                                                fileName = exportFileName,
+                                            )
+                                            val res = runCatching { onExportPdf(opts) }.getOrNull()
+                                            if (res != null) {
+                                                exportReady = res
+                                            } else {
+                                                exportError = "Couldn't generate PDF file. Please try again."
+                                            }
+                                        } finally {
+                                            exporting = false
+                                        }
+                                    }
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("export_pdf_button"),
+                            )
+                        }
+                    }
+                    item(key = "export_bottom_spacer") {
+                        Spacer(Modifier.height(8.dp))
+                    }
                 }
-                Spacer(Modifier.height(8.dp))
             }
         }
     }

@@ -266,6 +266,72 @@ data class PunchEditSnapshot(
     val notes: String,
 )
 
+data class PunchItemFormDraft(
+    val title: String = "",
+    val location: String = "",
+    val trades: List<String> = listOf("General"),
+    val subcontractors: List<String> = emptyList(),
+    val priority: PunchPriority = PunchPriority.MEDIUM,
+    val status: PunchStatus = PunchStatus.OPEN,
+    val dueDateIso: String? = null,
+    val notes: String = "",
+    val updateNote: String = "",
+) {
+    companion object {
+        fun fromItem(item: PunchItemEntity): PunchItemFormDraft = PunchItemFormDraft(
+            title = item.title,
+            location = item.location,
+            trades = item.trades.ifEmpty { listOf("General") },
+            subcontractors = item.subcontractors.map { it.subcontractorName },
+            priority = item.priority,
+            status = item.status,
+            dueDateIso = item.dueDateIso,
+            notes = item.notes,
+            updateNote = "",
+        )
+    }
+}
+
+fun encodeFormDraft(draft: PunchItemFormDraft): String {
+    val obj = org.json.JSONObject()
+    obj.put("title", draft.title)
+    obj.put("location", draft.location)
+    obj.put("trades", org.json.JSONArray(draft.trades))
+    obj.put("subcontractors", org.json.JSONArray(draft.subcontractors))
+    obj.put("priority", draft.priority.name)
+    obj.put("status", draft.status.name)
+    if (draft.dueDateIso != null) obj.put("dueDateIso", draft.dueDateIso) else obj.put("dueDateIso", org.json.JSONObject.NULL)
+    obj.put("notes", draft.notes)
+    obj.put("updateNote", draft.updateNote)
+    return obj.toString()
+}
+
+fun decodeFormDraft(json: String?): PunchItemFormDraft? {
+    if (json.isNullOrBlank()) return null
+    return runCatching {
+        val obj = org.json.JSONObject(json)
+        val tradesArr = obj.optJSONArray("trades")
+        val trades = if (tradesArr != null) {
+            List(tradesArr.length()) { tradesArr.optString(it) }.filter { it.isNotBlank() }
+        } else emptyList()
+        val subsArr = obj.optJSONArray("subcontractors")
+        val subs = if (subsArr != null) {
+            List(subsArr.length()) { subsArr.optString(it) }.filter { it.isNotBlank() }
+        } else emptyList()
+        PunchItemFormDraft(
+            title = obj.optString("title", ""),
+            location = obj.optString("location", ""),
+            trades = trades.ifEmpty { listOf("General") },
+            subcontractors = subs,
+            priority = PunchPriority.parse(obj.optString("priority", PunchPriority.MEDIUM.name)),
+            status = PunchStatus.parse(obj.optString("status", PunchStatus.OPEN.name)),
+            dueDateIso = if (obj.has("dueDateIso") && !obj.isNull("dueDateIso")) obj.optString("dueDateIso") else null,
+            notes = obj.optString("notes", ""),
+            updateNote = obj.optString("updateNote", ""),
+        )
+    }.getOrNull()
+}
+
 data class PunchListGroup(
     val header: String?,
     val items: List<PunchItemEntity>,

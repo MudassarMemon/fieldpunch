@@ -9,6 +9,7 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
+import android.net.Uri
 import androidx.core.content.FileProvider
 import com.example.data.AppSettings
 import com.example.data.PhotoEntity
@@ -41,6 +42,7 @@ data class ExportOptions(
     val tradeFilter: String? = null,
     val includeDeleted: Boolean = true,
     val showHistory: Boolean = true,
+    val fileName: String? = null,
 )
 
 data class ExportResult(
@@ -59,6 +61,34 @@ private fun sanitizeFileSlug(name: String): String =
 fun buildExportFileName(projectName: String, ext: String): String {
     val dateStr = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
     return "fieldpunch-${sanitizeFileSlug(projectName)}-$dateStr.$ext"
+}
+
+fun sanitizeExportFileName(
+    requestedName: String?,
+    defaultName: String,
+    ext: String,
+): String {
+    val cleanExt = ext.trim().trimStart('.').lowercase(Locale.US)
+    val illegalChars = Regex("[/\\\\:*?\"<>|\\u0000-\\u001F]")
+    val knownExtSuffix = Regex("\\.(pdf|csv)$", RegexOption.IGNORE_CASE)
+
+    fun cleanBase(raw: String?): String {
+        val stripped = (raw ?: "")
+            .replace(illegalChars, "")
+            .replace(Regex("\\.{2,}"), ".")
+            .trim()
+            .trimEnd('.')
+        val withoutExt = stripped
+            .replace(knownExtSuffix, "")
+            .trim()
+            .trim('.')
+        return withoutExt
+    }
+
+    val base = cleanBase(requestedName).ifBlank {
+        cleanBase(defaultName).ifBlank { "fieldpunch-export" }
+    }
+    return if (cleanExt.isEmpty()) base else "$base.$cleanExt"
 }
 
 private fun matchesExportFilters(row: PunchItemWithPhotos, options: ExportOptions): Boolean {
@@ -136,7 +166,12 @@ suspend fun exportCsvReport(
         sb.append(cols.joinToString(",") { escapeCsvCell(it) }).append("\r\n")
     }
     val dir = File(context.cacheDir, "exports").apply { mkdirs() }
-    val file = File(dir, buildExportFileName(project.name, "csv"))
+    val resolvedName = sanitizeExportFileName(
+        requestedName = options.fileName,
+        defaultName = buildExportFileName(project.name, "csv"),
+        ext = "csv",
+    )
+    val file = File(dir, resolvedName)
     file.writeText(sb.toString(), Charsets.UTF_8)
     ExportResult(file = file, mimeType = "text/csv", itemCount = filtered.size)
 }
@@ -456,9 +491,17 @@ suspend fun exportPdfReport(
 
     doc.finishPage(currentPage)
     val dir = File(context.cacheDir, "exports").apply { mkdirs() }
-    val file = File(dir, buildExportFileName(project.name, "pdf"))
-    FileOutputStream(file).use { out -> doc.writeTo(out) }
-    doc.close()
+    val resolvedName = sanitizeExportFileName(
+        requestedName = options.fileName,
+        defaultName = buildExportFileName(project.name, "pdf"),
+        ext = "pdf",
+    )
+    val file = File(dir, resolvedName)
+    try {
+        FileOutputStream(file).use { out -> doc.writeTo(out) }
+    } finally {
+        doc.close()
+    }
 
     ExportResult(
         file = file,
@@ -468,20 +511,54 @@ suspend fun exportPdfReport(
     )
 }
 
-fun shareExportFile(context: Context, result: ExportResult) {
-    val uri = FileProvider.getUriForFile(
-        context,
-        "${context.packageName}.fileprovider",
-        result.file,
-    )
-    val intent = Intent(Intent.ACTION_SEND).apply {
-        type = result.mimeType
-        putExtra(Intent.EXTRA_STREAM, uri)
-        putExtra(Intent.EXTRA_SUBJECT, result.file.name)
-        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    }
-    val chooser = Intent.createChooser(intent, "Share ${result.file.name}").apply {
-        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    }
-    context.startActivity(chooser)
+fun shareExportFile(context: Context, result: ExportResult): Boolean {
+    return runCatching {
+        val uri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            result.file,
+        )
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = result.mimeType
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_SUBJECT, result.file.name)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val chooser = Intent.createChooser(intent, "Share ${result.file.name}").apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(chooser)
+        true
+    }.getOrDefault(false)
 }
+
+fun openExportFile(context: Context, result: ExportResult): Boolean {
+    return runCatching {
+        val uri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            result.file,
+        )
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, result.mimeType)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(intent)
+        true
+    }.getOrDefault(false)
+}
+
+suspend fun saveExportFileToUri(context: Context, sourceFile: File, targetUri: Uri): Boolean =
+    withContext(Dispatchers.IO) {
+        runCatching {
+            val out = context.contentResolver.openOutputStream(targetUri) ?: return@runCatching false
+            out.use { outputStream ->
+                sourceFile.inputStream().use { inputStream ->
+                    inputStream.copyTo(outputStream)
+                }
+                outputStream.flush()
+            }
+            true
+        }.getOrDefault(false)
+    }

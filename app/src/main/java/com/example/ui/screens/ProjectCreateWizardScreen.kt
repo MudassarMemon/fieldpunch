@@ -36,9 +36,12 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -75,6 +78,8 @@ private val WIZARD_STEPS = listOf(
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun ProjectCreateWizardScreen(
+    userMessage: String? = null,
+    onDismissUserMessage: () -> Unit = {},
     onBack: () -> Unit,
     onImportCover: suspend (Uri) -> String?,
     onSave: (
@@ -90,6 +95,14 @@ fun ProjectCreateWizardScreen(
 ) {
     val colors = LocalJobsiteColors.current
     val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(userMessage) {
+        if (!userMessage.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(userMessage)
+            onDismissUserMessage()
+        }
+    }
 
     var step by remember { mutableIntStateOf(1) }
     var name by remember { mutableStateOf("") }
@@ -123,6 +136,7 @@ fun ProjectCreateWizardScreen(
 
     Scaffold(
         containerColor = colors.canvas,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             JobsiteTopBar(
                 title = { Text(stringResource(R.string.title_new_project)) },

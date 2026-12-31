@@ -26,9 +26,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -56,6 +59,8 @@ import kotlinx.coroutines.launch
 fun ProjectEditScreen(
     project: ProjectEntity,
     deletedCount: Int,
+    userMessage: String? = null,
+    onDismissUserMessage: () -> Unit = {},
     onBack: () -> Unit,
     onImportCover: suspend (Uri) -> String?,
     onSave: (ProjectEntity) -> Unit,
@@ -64,6 +69,14 @@ fun ProjectEditScreen(
 ) {
     val colors = LocalJobsiteColors.current
     val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(userMessage) {
+        if (!userMessage.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(userMessage)
+            onDismissUserMessage()
+        }
+    }
 
     var name by remember(project.id) { mutableStateOf(project.name) }
     var siteAddress by remember(project.id) { mutableStateOf(project.siteAddress) }
@@ -92,6 +105,7 @@ fun ProjectEditScreen(
 
     Scaffold(
         containerColor = colors.canvas,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             JobsiteTopBar(
                 title = { Text(stringResource(R.string.title_project_settings)) },

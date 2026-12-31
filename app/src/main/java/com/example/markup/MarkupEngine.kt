@@ -489,7 +489,7 @@ fun eraseAtPoint(
     }
 }
 
-private fun resolveTypeface(context: Context?, font: MarkupFontFamily, bold: Boolean, italic: Boolean): Typeface {
+internal fun resolveTypeface(context: Context?, font: MarkupFontFamily, bold: Boolean, italic: Boolean): Typeface {
     val style = when {
         bold && italic -> Typeface.BOLD_ITALIC
         bold -> Typeface.BOLD
@@ -504,7 +504,7 @@ private fun resolveTypeface(context: Context?, font: MarkupFontFamily, bold: Boo
         MarkupFontFamily.SERIF -> Typeface.SERIF
         MarkupFontFamily.MONO -> Typeface.MONOSPACE
     }
-    return Typeface.create(base, style)
+    return if (style == Typeface.NORMAL) base else Typeface.create(base, style)
 }
 
 fun buildCloudPath(left: Float, top: Float, right: Float, bottom: Float): Path {

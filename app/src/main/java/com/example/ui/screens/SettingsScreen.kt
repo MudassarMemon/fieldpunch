@@ -39,6 +39,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -68,6 +69,8 @@ import java.io.File
 @Composable
 fun SettingsScreen(
     settings: AppSettings,
+    userMessage: String? = null,
+    onDismissUserMessage: () -> Unit = {},
     onBack: () -> Unit,
     onImportLogo: suspend (Uri) -> String?,
     onSaveSettings: (companyName: String?, inspectorName: String?, logoPath: String?, theme: ThemeMode?) -> Unit,
@@ -75,6 +78,13 @@ fun SettingsScreen(
     val colors = LocalJobsiteColors.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(userMessage) {
+        if (!userMessage.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(userMessage)
+            onDismissUserMessage()
+        }
+    }
 
     var companyName by remember(settings.companyName) { mutableStateOf(settings.companyName) }
     var inspectorName by remember(settings.inspectorName) { mutableStateOf(settings.inspectorName) }

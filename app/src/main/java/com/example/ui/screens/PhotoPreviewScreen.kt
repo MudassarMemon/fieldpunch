@@ -39,6 +39,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -46,19 +47,63 @@ import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.PhotoEntity
 import com.example.data.PhotoMetadata
+import com.example.data.SessionPhoto
 import com.example.data.photoMetadataSummary
 import com.example.ui.components.JobsiteTopBar
 import com.example.ui.theme.LocalJobsiteColors
 import com.example.ui.theme.SafetyOrange
 import java.io.File
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PhotoPreviewScreen(
     photo: PhotoEntity?,
     onBack: () -> Unit,
     onMarkup: (Long) -> Unit,
     onDelete: (Long) -> Unit,
+) {
+    PhotoPreviewContent(
+        title = photo?.tag?.label ?: "Photo",
+        displayPath = photo?.displayPath,
+        caption = photo?.caption.orEmpty(),
+        metadataSummary = photo?.let {
+            photoMetadataSummary(
+                PhotoMetadata(it.capturedAtMillis, it.latitude, it.longitude, it.compassHeadingDegrees)
+            )
+        },
+        onBack = onBack,
+        onMarkup = photo?.let { p -> { onMarkup(p.id) } },
+        onDelete = photo?.let { p -> { onDelete(p.id) } },
+    )
+}
+
+@Composable
+fun SessionPhotoPreviewScreen(
+    sessionPhoto: SessionPhoto?,
+    onBack: () -> Unit,
+    onMarkup: (String) -> Unit,
+    onDelete: (String) -> Unit,
+) {
+    PhotoPreviewContent(
+        title = sessionPhoto?.tag?.label ?: "Photo",
+        displayPath = sessionPhoto?.displayPath,
+        caption = sessionPhoto?.caption.orEmpty(),
+        metadataSummary = sessionPhoto?.let { photoMetadataSummary(it.metadata) },
+        onBack = onBack,
+        onMarkup = sessionPhoto?.let { sp -> { onMarkup(sp.id) } },
+        onDelete = sessionPhoto?.let { sp -> { onDelete(sp.id) } },
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PhotoPreviewContent(
+    title: String,
+    displayPath: String?,
+    caption: String,
+    metadataSummary: String?,
+    onBack: () -> Unit,
+    onMarkup: (() -> Unit)?,
+    onDelete: (() -> Unit)?,
 ) {
     val colors = LocalJobsiteColors.current
     var confirmDelete by remember { mutableStateOf(false) }
@@ -71,19 +116,26 @@ fun PhotoPreviewScreen(
         containerColor = Color.Black,
         topBar = {
             JobsiteTopBar(
-                title = { Text(photo?.tag?.label ?: "Photo") },
+                title = { Text(title, color = Color.White) },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.nav_back))
+                    IconButton(onClick = onBack, modifier = Modifier.testTag("photo_preview_back")) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = stringResource(R.string.nav_back),
+                            tint = Color.White,
+                        )
                     }
                 },
                 actions = {
-                    if (photo != null) {
+                    if (onDelete != null) {
                         IconButton(onClick = { confirmDelete = true }) {
                             Icon(Icons.Default.Delete, contentDescription = "Delete photo", tint = colors.danger)
                         }
                     }
                 },
+                containerColor = Color(0xFF111317),
+                contentColor = Color.White,
+                dividerColor = Color.White.copy(alpha = 0.14f),
             )
         },
     ) { innerPadding ->
@@ -94,12 +146,12 @@ fun PhotoPreviewScreen(
                 .background(Color.Black),
             contentAlignment = Alignment.Center,
         ) {
-            if (photo == null) {
+            if (displayPath == null) {
                 Text("Photo not found", color = Color(0xFF9CA3AF))
             } else {
                 AsyncImage(
-                    model = File(photo.displayPath),
-                    contentDescription = photo.caption.ifBlank { "Jobsite photo" },
+                    model = File(displayPath),
+                    contentDescription = caption.ifBlank { "Jobsite photo" },
                     contentScale = ContentScale.Fit,
                     modifier = Modifier
                         .fillMaxSize()
@@ -128,28 +180,30 @@ fun PhotoPreviewScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        if (photo.caption.isNotBlank()) {
-                            Text(photo.caption, color = Color.White, style = MaterialTheme.typography.titleSmall)
+                        if (caption.isNotBlank()) {
+                            Text(caption, color = Color.White, style = MaterialTheme.typography.titleSmall)
                         }
-                        Text(
-                            text = photoMetadataSummary(
-                                PhotoMetadata(photo.capturedAtMillis, photo.latitude, photo.longitude, photo.compassHeadingDegrees)
-                            ),
-                            color = Color(0xFF9CA3AF),
-                            style = MaterialTheme.typography.labelSmall,
-                        )
+                        if (!metadataSummary.isNullOrBlank()) {
+                            Text(
+                                text = metadataSummary,
+                                color = Color(0xFF9CA3AF),
+                                style = MaterialTheme.typography.labelSmall,
+                            )
+                        }
                     }
-                    TextButton(onClick = { onMarkup(photo.id) }) {
-                        Icon(Icons.Default.Edit, contentDescription = null, tint = SafetyOrange, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Mark up photo", color = SafetyOrange, fontWeight = FontWeight.SemiBold)
+                    if (onMarkup != null) {
+                        TextButton(onClick = onMarkup) {
+                            Icon(Icons.Default.Edit, contentDescription = null, tint = SafetyOrange, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Mark up photo", color = SafetyOrange, fontWeight = FontWeight.SemiBold)
+                        }
                     }
                 }
             }
         }
     }
 
-    if (confirmDelete && photo != null) {
+    if (confirmDelete && onDelete != null) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
             containerColor = colors.card,
@@ -159,7 +213,7 @@ fun PhotoPreviewScreen(
                 TextButton(
                     onClick = {
                         confirmDelete = false
-                        onDelete(photo.id)
+                        onDelete()
                         onBack()
                     },
                 ) { Text("Delete", color = colors.danger) }

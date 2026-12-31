@@ -166,8 +166,14 @@ fun JobsiteTopBar(
     navigationIcon: @Composable () -> Unit = {},
     actions: @Composable RowScope.() -> Unit = {},
     scrollBehavior: TopAppBarScrollBehavior? = null,
+    containerColor: Color? = null,
+    contentColor: Color? = null,
+    dividerColor: Color? = null,
 ) {
     val colors = LocalJobsiteColors.current
+    val resolvedContainer = containerColor ?: colors.canvas
+    val resolvedContent = contentColor ?: colors.onCanvas
+    val resolvedDivider = dividerColor ?: colors.hairline.copy(alpha = 0.7f)
     Column {
         TopAppBar(
             title = title,
@@ -175,14 +181,14 @@ fun JobsiteTopBar(
             actions = actions,
             scrollBehavior = scrollBehavior,
             colors = TopAppBarDefaults.topAppBarColors(
-                containerColor = colors.canvas,
-                scrolledContainerColor = colors.card,
-                titleContentColor = colors.onCanvas,
-                navigationIconContentColor = colors.onCanvas,
-                actionIconContentColor = colors.onCanvas,
+                containerColor = resolvedContainer,
+                scrolledContainerColor = containerColor ?: colors.card,
+                titleContentColor = resolvedContent,
+                navigationIconContentColor = resolvedContent,
+                actionIconContentColor = resolvedContent,
             ),
         )
-        HorizontalDivider(color = colors.hairline.copy(alpha = 0.7f), thickness = 0.5.dp)
+        HorizontalDivider(color = resolvedDivider, thickness = 0.5.dp)
     }
 }
 
@@ -222,19 +228,22 @@ fun JobsiteOutlinedButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     danger: Boolean = false,
+    contentColor: Color? = null,
+    borderColor: Color? = null,
+    containerColor: Color = Color.Transparent,
     leadingIcon: @Composable (() -> Unit)? = null,
 ) {
     val colors = LocalJobsiteColors.current
-    val fg = if (danger) colors.danger else colors.onCanvas
-    val borderColor = if (danger) colors.danger.copy(alpha = 0.55f) else colors.hairline
+    val fg = contentColor ?: if (danger) colors.danger else colors.onCanvas
+    val resolvedBorderColor = borderColor ?: if (danger) colors.danger.copy(alpha = 0.55f) else colors.hairline
     OutlinedButton(
         onClick = onClick,
         enabled = enabled,
         modifier = modifier.heightIn(min = 48.dp),
         shape = RoundedCornerShape(14.dp),
-        border = BorderStroke(1.dp, borderColor),
+        border = BorderStroke(1.dp, resolvedBorderColor),
         colors = ButtonDefaults.outlinedButtonColors(
-            containerColor = Color.Transparent,
+            containerColor = containerColor,
             contentColor = fg,
         ),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),

@@ -43,14 +43,18 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,6 +73,7 @@ import com.example.data.PhotoMetadata
 import com.example.data.PhotoTag
 import com.example.data.ProjectEntity
 import com.example.data.PunchItemEntity
+import com.example.data.PunchItemFormDraft
 import com.example.data.PunchPriority
 import com.example.data.PunchStatus
 import com.example.data.PunchUpdateWithPhotos
@@ -94,10 +99,14 @@ import java.io.File
 fun PunchItemEditScreen(
     project: ProjectEntity,
     existingItem: PunchItemEntity?,
+    draft: PunchItemFormDraft,
+    onDraftChange: (PunchItemFormDraft) -> Unit,
     savedPhotos: List<PhotoEntity>,
     updates: List<PunchUpdateWithPhotos>,
     sessionPhotos: List<SessionPhoto>,
     projectLocations: List<String>,
+    userMessage: String? = null,
+    onDismissUserMessage: () -> Unit = {},
     onBack: () -> Unit,
     onSaveNew: (
         title: String,
@@ -125,6 +134,7 @@ fun PunchItemEditScreen(
     onAddPhotos: () -> Unit,
     onAddRewalk: () -> Unit,
     onOpenPhoto: (Long) -> Unit,
+    onPreviewSessionPhoto: (String) -> Unit,
     onMarkupPhoto: (Long) -> Unit,
     onMarkupSessionPhoto: (String) -> Unit,
     onUpdatePhotoMeta: (Long, PhotoTag, String) -> Unit,
@@ -138,20 +148,25 @@ fun PunchItemEditScreen(
 ) {
     val colors = LocalJobsiteColors.current
     val creating = existingItem == null
+    val snackbarHostState = remember { SnackbarHostState() }
+    val latestDraft by rememberUpdatedState(draft)
 
-    var title by remember(existingItem?.id) { mutableStateOf(existingItem?.title ?: "") }
-    var location by remember(existingItem?.id) { mutableStateOf(existingItem?.location ?: "") }
-    var selectedTrades by remember(existingItem?.id) {
-        mutableStateOf(existingItem?.trades?.ifEmpty { listOf("General") } ?: listOf("General"))
+    LaunchedEffect(userMessage) {
+        if (!userMessage.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(userMessage)
+            onDismissUserMessage()
+        }
     }
-    var selectedSubs by remember(existingItem?.id) {
-        mutableStateOf(existingItem?.subcontractors?.map { it.subcontractorName } ?: emptyList())
-    }
-    var priority by remember(existingItem?.id) { mutableStateOf(existingItem?.priority ?: PunchPriority.MEDIUM) }
-    var status by remember(existingItem?.id) { mutableStateOf(existingItem?.status ?: PunchStatus.OPEN) }
-    var dueDateIso by remember(existingItem?.id) { mutableStateOf(existingItem?.dueDateIso) }
-    var notes by remember(existingItem?.id) { mutableStateOf(existingItem?.notes ?: "") }
-    var updateNote by remember { mutableStateOf("") }
+
+    val title = draft.title
+    val location = draft.location
+    val selectedTrades = draft.trades.ifEmpty { listOf("General") }
+    val selectedSubs = draft.subcontractors
+    val priority = draft.priority
+    val status = draft.status
+    val dueDateIso = draft.dueDateIso
+    val notes = draft.notes
+    val updateNote = draft.updateNote
     var newTradeInput by remember { mutableStateOf("") }
     var newSubInput by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
@@ -210,6 +225,7 @@ fun PunchItemEditScreen(
 
     Scaffold(
         containerColor = colors.canvas,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             JobsiteTopBar(
                 title = {
@@ -298,7 +314,7 @@ fun PunchItemEditScreen(
                                 path = sp.displayPath,
                                 title = sp.tag.label,
                                 subtitle = sp.caption.ifBlank { photoMetadataSummary(sp.metadata) },
-                                onPreview = { onMarkupSessionPhoto(sp.id) },
+                                onPreview = { onPreviewSessionPhoto(sp.id) },
                                 onMarkup = { onMarkupSessionPhoto(sp.id) },
                                 onEdit = { editingSessionPhoto = sp },
                                 onDelete = { onDeleteSessionPhoto(sp.id) },
@@ -330,7 +346,7 @@ fun PunchItemEditScreen(
             JobsiteInput(
                 label = "Title *",
                 value = title,
-                onValueChange = { title = it; error = null },
+                onValueChange = { onDraftChange(draft.copy(title = it)); error = null },
                 placeholder = "e.g. Exam 214 door closer slams and does not latch",
                 modifier = Modifier.testTag("item_title_input"),
             )
@@ -338,8 +354,9 @@ fun PunchItemEditScreen(
             JobsiteInput(
                 label = "Location / Room",
                 value = location,
-                onValueChange = { location = it },
+                onValueChange = { onDraftChange(draft.copy(location = it)) },
                 placeholder = "e.g. Exam Room 214",
+                modifier = Modifier.testTag("item_location_input"),
             )
             if (projectLocations.isNotEmpty()) {
                 FlowRow(
@@ -350,7 +367,7 @@ fun PunchItemEditScreen(
                         JobsiteFilterChip(
                             label = loc,
                             selected = location.equals(loc, ignoreCase = true),
-                            onClick = { location = loc },
+                            onClick = { onDraftChange(draft.copy(location = loc)) },
                         )
                     }
                 }
@@ -363,7 +380,7 @@ fun PunchItemEditScreen(
                     PunchPriority.entries.forEachIndexed { idx, p ->
                         SegmentedButton(
                             selected = priority == p,
-                            onClick = { priority = p },
+                            onClick = { onDraftChange(draft.copy(priority = p)) },
                             shape = SegmentedButtonDefaults.itemShape(index = idx, count = PunchPriority.entries.size),
                             colors = SegmentedButtonDefaults.colors(
                                 activeContainerColor = p.color().copy(alpha = 0.22f),
@@ -391,7 +408,7 @@ fun PunchItemEditScreen(
                     PunchStatus.entries.forEachIndexed { idx, st ->
                         SegmentedButton(
                             selected = status == st,
-                            onClick = { status = st },
+                            onClick = { onDraftChange(draft.copy(status = st)) },
                             shape = SegmentedButtonDefaults.itemShape(index = idx, count = PunchStatus.entries.size),
                             colors = SegmentedButtonDefaults.colors(
                                 activeContainerColor = st.color().copy(alpha = 0.22f),
@@ -417,7 +434,7 @@ fun PunchItemEditScreen(
                 label = "Due date",
                 isoDate = dueDateIso,
                 onClick = { showDatePicker = true },
-                onClear = { dueDateIso = null },
+                onClear = { onDraftChange(draft.copy(dueDateIso = null)) },
                 modifier = Modifier.testTag("due_date_field"),
             )
 
@@ -466,10 +483,11 @@ fun PunchItemEditScreen(
             JobsiteInput(
                 label = "Notes",
                 value = notes,
-                onValueChange = { notes = it },
+                onValueChange = { onDraftChange(draft.copy(notes = it)) },
                 placeholder = "Inspection details, repair instructions...",
                 singleLine = false,
                 minLines = 3,
+                modifier = Modifier.testTag("item_notes_input"),
             )
 
             if (error != null) {
@@ -542,7 +560,7 @@ fun PunchItemEditScreen(
                         JobsiteInput(
                             label = "Add field note",
                             value = updateNote,
-                            onValueChange = { updateNote = it },
+                            onValueChange = { onDraftChange(draft.copy(updateNote = it)) },
                             placeholder = "Log follow-up note...",
                             modifier = Modifier.weight(1f),
                         )
@@ -551,7 +569,7 @@ fun PunchItemEditScreen(
                             enabled = updateNote.isNotBlank(),
                             onClick = {
                                 onAddUpdateNote(updateNote.trim())
-                                updateNote = ""
+                                onDraftChange(draft.copy(updateNote = ""))
                             },
                         )
                     }
@@ -609,7 +627,7 @@ fun PunchItemEditScreen(
             initialIsoDate = dueDateIso,
             onDismiss = { showDatePicker = false },
             onConfirm = { iso ->
-                dueDateIso = iso
+                onDraftChange(draft.copy(dueDateIso = iso))
                 showDatePicker = false
             },
         )
@@ -640,11 +658,12 @@ fun PunchItemEditScreen(
                             selected = isSel,
                             showCheckmark = true,
                             onClick = {
-                                selectedTrades = if (isSel) {
+                                val nextTrades = if (isSel) {
                                     (selectedTrades - t).ifEmpty { listOf("General") }
                                 } else {
                                     normalizeTagNames(selectedTrades + t)
                                 }
+                                onDraftChange(draft.copy(trades = nextTrades))
                             },
                         )
                     }
@@ -664,7 +683,11 @@ fun PunchItemEditScreen(
                                 val candidate = newTradeInput.trim()
                                 newTradeInput = ""
                                 onAddProjectTrade(candidate) { cleaned ->
-                                    selectedTrades = normalizeTagNames(selectedTrades + cleaned)
+                                    onDraftChange(
+                                        latestDraft.copy(
+                                            trades = normalizeTagNames(latestDraft.trades + cleaned)
+                                        )
+                                    )
                                 }
                             }
                         },
@@ -708,7 +731,8 @@ fun PunchItemEditScreen(
                                 selected = isSel,
                                 showCheckmark = true,
                                 onClick = {
-                                    selectedSubs = if (isSel) selectedSubs - s else normalizeTagNames(selectedSubs + s)
+                                    val nextSubs = if (isSel) selectedSubs - s else normalizeTagNames(selectedSubs + s)
+                                    onDraftChange(draft.copy(subcontractors = nextSubs))
                                 },
                             )
                         }
@@ -729,7 +753,11 @@ fun PunchItemEditScreen(
                                 val candidate = newSubInput.trim()
                                 newSubInput = ""
                                 onAddProjectSub(candidate) { cleaned ->
-                                    selectedSubs = normalizeTagNames(selectedSubs + cleaned)
+                                    onDraftChange(
+                                        latestDraft.copy(
+                                            subcontractors = normalizeTagNames(latestDraft.subcontractors + cleaned)
+                                        )
+                                    )
                                 }
                             }
                         },

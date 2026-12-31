@@ -50,6 +50,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -94,7 +96,9 @@ fun PhotoCaptureScreen(
     sessionPhotos: List<SessionPhoto>,
     attachMode: Boolean,
     rewalkMode: Boolean,
-    onAddUri: (Uri, PhotoMetadata) -> Unit,
+    userMessage: String? = null,
+    onDismissUserMessage: () -> Unit = {},
+    onAddUris: (List<Uri>, PhotoMetadata) -> Unit,
     onAddCapturedFile: (File, PhotoMetadata) -> Unit,
     onRemoveSessionPhoto: (String) -> Unit,
     onMarkupSessionPhoto: (String) -> Unit,
@@ -106,6 +110,14 @@ fun PhotoCaptureScreen(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val colors = LocalJobsiteColors.current
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(userMessage) {
+        if (!userMessage.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(userMessage)
+            onDismissUserMessage()
+        }
+    }
 
     var hasCameraPerm by remember {
         mutableStateOf(
@@ -143,7 +155,7 @@ fun PhotoCaptureScreen(
                 longitude = longitude,
                 compassHeadingDegrees = compassHeading,
             )
-            uris.forEach { uri -> onAddUri(uri, meta) }
+            onAddUris(uris, meta)
         }
     }
 
@@ -198,6 +210,7 @@ fun PhotoCaptureScreen(
 
     Scaffold(
         containerColor = Color.Black,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             JobsiteTopBar(
                 title = {
@@ -206,14 +219,22 @@ fun PhotoCaptureScreen(
                             rewalkMode -> "Capture Re-walk Photos"
                             attachMode -> "Add Photos"
                             else -> "Capture"
-                        }
+                        },
+                        color = Color.White,
                     )
                 },
                 navigationIcon = {
                     IconButton(onClick = ::requestExit) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.nav_back))
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = stringResource(R.string.nav_back),
+                            tint = Color.White,
+                        )
                     }
                 },
+                containerColor = Color(0xFF111317),
+                contentColor = Color.White,
+                dividerColor = Color.White.copy(alpha = 0.14f),
             )
         },
     ) { innerPadding ->
@@ -260,7 +281,7 @@ fun PhotoCaptureScreen(
                     Surface(
                         shape = RoundedCornerShape(16.dp),
                         color = Color(0xFF1B1F26),
-                        border = BorderStroke(1.dp, Color(0xFF2A303C)),
+                        border = BorderStroke(1.dp, Color(0xFF374151)),
                         modifier = Modifier.size(64.dp),
                     ) {
                         Box(contentAlignment = Alignment.Center) {
@@ -271,7 +292,7 @@ fun PhotoCaptureScreen(
                     Text(
                         text = cameraError ?: "Allow camera access to shoot jobsite photos, or import existing photos from your gallery.",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = Color(0xFF9CA3AF),
+                        color = Color(0xFFD1D5DB),
                         textAlign = TextAlign.Center,
                     )
                     Spacer(Modifier.height(18.dp))
@@ -283,12 +304,18 @@ fun PhotoCaptureScreen(
                                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                                 )
                             },
+                            contentColor = Color.White,
+                            borderColor = Color.White.copy(alpha = 0.55f),
+                            containerColor = Color.White.copy(alpha = 0.08f),
                             modifier = Modifier.testTag("capture_import_gallery_button"),
                         )
                         if (!attaching) {
                             JobsiteOutlinedButton(
                                 text = "Skip to Details",
                                 onClick = onContinue,
+                                contentColor = Color.White,
+                                borderColor = Color.White.copy(alpha = 0.55f),
+                                containerColor = Color.White.copy(alpha = 0.08f),
                                 modifier = Modifier.testTag("capture_skip_button"),
                             )
                         }
@@ -313,8 +340,8 @@ fun PhotoCaptureScreen(
             // Metadata HUD top-left
             Surface(
                 shape = RoundedCornerShape(12.dp),
-                color = Color.Black.copy(alpha = 0.65f),
-                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+                color = Color.Black.copy(alpha = 0.72f),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.24f)),
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .padding(12.dp),
@@ -398,7 +425,8 @@ fun PhotoCaptureScreen(
                             )
                         },
                         shape = RoundedCornerShape(12.dp),
-                        color = Color.White.copy(alpha = 0.14f),
+                        color = Color.White.copy(alpha = 0.16f),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.28f)),
                         modifier = Modifier.size(48.dp),
                     ) {
                         Box(contentAlignment = Alignment.Center) {

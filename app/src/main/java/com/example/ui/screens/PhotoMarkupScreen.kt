@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -33,12 +32,8 @@ import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.AutoFixOff
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.CloudQueue
-import androidx.compose.material.icons.filled.CropSquare
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.NorthEast
-import androidx.compose.material.icons.filled.OpenWith
 import androidx.compose.material.icons.filled.PanTool
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.TextFields
@@ -53,6 +48,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -67,15 +64,28 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -106,22 +116,36 @@ import com.example.ui.components.JobsiteFilterChip
 import com.example.ui.components.JobsiteInput
 import com.example.ui.components.JobsiteTopBar
 import com.example.ui.theme.LocalJobsiteColors
+import com.example.ui.theme.PatrickHandFontFamily
 import com.example.ui.theme.SafetyOrange
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PhotoMarkupScreen(
     originalPath: String,
     initialMarkupJson: String,
+    userMessage: String? = null,
+    onDismissUserMessage: () -> Unit = {},
     onBack: () -> Unit,
     onSave: (List<MarkupAnnotation>) -> Unit,
 ) {
     val context = LocalContext.current
     val colors = LocalJobsiteColors.current
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(userMessage) {
+        if (!userMessage.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(userMessage)
+            onDismissUserMessage()
+        }
+    }
 
     val initialList = remember(initialMarkupJson) { decodeMarkup(initialMarkupJson) }
     var annotations by remember(initialMarkupJson) { mutableStateOf(initialList) }
@@ -159,6 +183,10 @@ fun PhotoMarkupScreen(
         }
     }
 
+    val selectedTextAnn = remember(annotations, selectedId) {
+        annotations.firstOrNull { it.id == selectedId } as? MarkupAnnotation.Text
+    }
+
     val isDirty = remember(annotations, initialList) {
         encodeMarkup(annotations) != encodeMarkup(initialList)
     }
@@ -166,6 +194,24 @@ fun PhotoMarkupScreen(
     fun pushUndo(snapshot: List<MarkupAnnotation>) {
         undoStack = (undoStack + listOf(snapshot)).takeLast(40)
         redoStack = emptyList()
+    }
+
+    fun updateSelectedText(transform: (MarkupAnnotation.Text) -> MarkupAnnotation.Text) {
+        val sel = selectedTextAnn ?: return
+        val updated = transform(sel)
+        if (updated == sel) return
+        pushUndo(annotations)
+        annotations = annotations.map { if (it.id == sel.id) updated else it }
+    }
+
+    fun syncTextStateFrom(ann: MarkupAnnotation.Text) {
+        textFont = ann.font
+        textBgHex = ann.backgroundColorHex
+        textBold = ann.bold
+        textItalic = ann.italic
+        textUnderline = ann.underline
+        textScale = ann.scale
+        colorHex = ann.colorHex
     }
 
     fun handleUndo() {
@@ -190,14 +236,21 @@ fun PhotoMarkupScreen(
 
     BackHandler(onBack = ::requestBack)
 
+    val showTextControls = tool == MarkupTool.TEXT || selectedTextAnn != null
+
     Scaffold(
         containerColor = Color.Black,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             JobsiteTopBar(
-                title = { Text("Mark up photo", maxLines = 1) },
+                title = { Text("Mark up photo", maxLines = 1, color = Color.White) },
                 navigationIcon = {
                     IconButton(onClick = ::requestBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.nav_back))
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = stringResource(R.string.nav_back),
+                            tint = Color.White,
+                        )
                     }
                 },
                 actions = {
@@ -217,6 +270,9 @@ fun PhotoMarkupScreen(
                         Icon(Icons.Default.Check, contentDescription = stringResource(R.string.action_save), tint = SafetyOrange)
                     }
                 },
+                containerColor = Color(0xFF111317),
+                contentColor = Color.White,
+                dividerColor = Color.White.copy(alpha = 0.14f),
             )
         },
         bottomBar = {
@@ -229,24 +285,25 @@ fun PhotoMarkupScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 // Tool options strip
-                when (tool) {
-                    MarkupTool.SHAPES -> {
+                when {
+                    tool == MarkupTool.SHAPES -> {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
                             MarkupShape.entries.forEach { sh ->
-                                JobsiteFilterChip(
-                                    label = sh.label,
+                                ShapeIconButton(
+                                    shape = sh,
                                     selected = shape == sh,
                                     onClick = { shape = sh },
                                 )
                             }
                         }
                     }
-                    MarkupTool.ERASER -> {
+                    tool == MarkupTool.ERASER -> {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("Eraser", color = Color.White, style = MaterialTheme.typography.labelSmall)
                             Spacer(Modifier.width(8.dp))
@@ -259,7 +316,7 @@ fun PhotoMarkupScreen(
                             )
                         }
                     }
-                    MarkupTool.PAN -> {
+                    tool == MarkupTool.PAN -> {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.Center,
@@ -277,33 +334,92 @@ fun PhotoMarkupScreen(
                             }
                         }
                     }
-                    MarkupTool.TEXT -> {
+                    showTextControls -> {
+                        val activeFont = selectedTextAnn?.font ?: textFont
+                        val activeBold = selectedTextAnn?.bold ?: textBold
+                        val activeItalic = selectedTextAnn?.italic ?: textItalic
+                        val activeUnderline = selectedTextAnn?.underline ?: textUnderline
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
+                            Text(
+                                text = "Font",
+                                color = Color(0xFFD1D5DB),
+                                style = MaterialTheme.typography.labelMedium,
+                                modifier = Modifier.padding(end = 2.dp),
+                            )
                             MarkupFontFamily.entries.forEach { f ->
-                                JobsiteFilterChip(label = f.label, selected = textFont == f, onClick = { textFont = f })
+                                DarkToolbarChip(
+                                    label = f.label,
+                                    selected = activeFont == f,
+                                    fontFamily = f.toComposeFontFamily(),
+                                    onClick = {
+                                        textFont = f
+                                        updateSelectedText { it.copy(font = f) }
+                                    },
+                                    modifier = Modifier.testTag("markup_font_${f.wire}"),
+                                )
                             }
-                            JobsiteFilterChip(label = "B", selected = textBold, onClick = { textBold = !textBold })
-                            JobsiteFilterChip(label = "I", selected = textItalic, onClick = { textItalic = !textItalic })
-                            JobsiteFilterChip(label = "U", selected = textUnderline, onClick = { textUnderline = !textUnderline })
+                            DarkToolbarChip(
+                                label = "B",
+                                selected = activeBold,
+                                fontWeight = FontWeight.Bold,
+                                onClick = {
+                                    val next = !activeBold
+                                    textBold = next
+                                    updateSelectedText { it.copy(bold = next) }
+                                },
+                            )
+                            DarkToolbarChip(
+                                label = "I",
+                                selected = activeItalic,
+                                fontStyle = FontStyle.Italic,
+                                onClick = {
+                                    val next = !activeItalic
+                                    textItalic = next
+                                    updateSelectedText { it.copy(italic = next) }
+                                },
+                            )
+                            DarkToolbarChip(
+                                label = "U",
+                                selected = activeUnderline,
+                                textDecoration = TextDecoration.Underline,
+                                onClick = {
+                                    val next = !activeUnderline
+                                    textUnderline = next
+                                    updateSelectedText { it.copy(underline = next) }
+                                },
+                            )
+                            if (selectedTextAnn != null) {
+                                DarkToolbarChip(
+                                    label = "Edit",
+                                    selected = false,
+                                    onClick = {
+                                        syncTextStateFrom(selectedTextAnn)
+                                        editingTextId = selectedTextAnn.id
+                                        textDraft = selectedTextAnn.text
+                                    },
+                                )
+                            }
                         }
                     }
                     else -> Unit
                 }
 
-                // Color swatches + stroke slider (for Draw, Shapes, Text)
-                if (tool == MarkupTool.DRAW || tool == MarkupTool.SHAPES || tool == MarkupTool.TEXT) {
+                // Color swatches + stroke slider (for Draw, Shapes, Text, or selected Text)
+                if (tool == MarkupTool.DRAW || tool == MarkupTool.SHAPES || showTextControls) {
+                    val activeColorHex = selectedTextAnn?.colorHex ?: colorHex
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         MARKUP_COLORS.forEach { (label, hex) ->
-                            val isSel = colorHex == hex
+                            val isSel = activeColorHex == hex
                             Box(
                                 modifier = Modifier
                                     .size(32.dp)
@@ -314,10 +430,14 @@ fun PhotoMarkupScreen(
                                         color = if (isSel) SafetyOrange else Color.White.copy(alpha = 0.45f),
                                         shape = CircleShape,
                                     )
-                                    .clickable { colorHex = hex },
+                                    .semantics { contentDescription = label }
+                                    .clickable {
+                                        colorHex = hex
+                                        updateSelectedText { it.copy(colorHex = hex) }
+                                    },
                             )
                         }
-                        if (tool != MarkupTool.TEXT) {
+                        if (tool == MarkupTool.DRAW || tool == MarkupTool.SHAPES) {
                             Slider(
                                 value = strokeWidth,
                                 onValueChange = { strokeWidth = it },
@@ -336,7 +456,7 @@ fun PhotoMarkupScreen(
                 ) {
                     ToolButton("Draw", Icons.Default.Edit, tool == MarkupTool.DRAW) { tool = MarkupTool.DRAW; selectedId = null }
                     ToolButton("Shapes", Icons.Default.RadioButtonUnchecked, tool == MarkupTool.SHAPES) { tool = MarkupTool.SHAPES; selectedId = null }
-                    ToolButton("Text", Icons.Default.TextFields, tool == MarkupTool.TEXT) { tool = MarkupTool.TEXT; selectedId = null }
+                    ToolButton("Text", Icons.Default.TextFields, tool == MarkupTool.TEXT) { tool = MarkupTool.TEXT }
                     ToolButton("Select", Icons.Default.TouchApp, tool == MarkupTool.SELECT) { tool = MarkupTool.SELECT }
                     ToolButton("Eraser", Icons.Default.AutoFixOff, tool == MarkupTool.ERASER) { tool = MarkupTool.ERASER; selectedId = null }
                     ToolButton("Pan", Icons.Default.PanTool, tool == MarkupTool.PAN) { tool = MarkupTool.PAN; selectedId = null }
@@ -385,15 +505,12 @@ fun PhotoMarkupScreen(
                                     MarkupTool.TEXT -> {
                                         val hit = hitTestList(annotations, norm.x, norm.y)
                                         if (hit is MarkupAnnotation.Text) {
+                                            selectedId = hit.id
+                                            syncTextStateFrom(hit)
                                             editingTextId = hit.id
                                             textDraft = hit.text
-                                            textFont = hit.font
-                                            textBgHex = hit.backgroundColorHex
-                                            textBold = hit.bold
-                                            textItalic = hit.italic
-                                            textUnderline = hit.underline
-                                            textScale = hit.scale
                                         } else {
+                                            selectedId = null
                                             pendingTextPoint = norm
                                             editingTextId = null
                                             textDraft = ""
@@ -411,10 +528,14 @@ fun PhotoMarkupScreen(
                                             }
                                         }
                                         val hit = hitTestList(annotations, norm.x, norm.y)
+                                        val wasAlreadySelected = hit != null && hit.id == selectedId
                                         selectedId = hit?.id
-                                        if (hit is MarkupAnnotation.Text && hit.id == selectedId) {
-                                            editingTextId = hit.id
-                                            textDraft = hit.text
+                                        if (hit is MarkupAnnotation.Text) {
+                                            syncTextStateFrom(hit)
+                                            if (wasAlreadySelected) {
+                                                editingTextId = hit.id
+                                                textDraft = hit.text
+                                            }
                                         }
                                     }
                                     MarkupTool.ERASER -> {
@@ -447,7 +568,10 @@ fun PhotoMarkupScreen(
                                         }
                                         MarkupTool.SELECT -> {
                                             val currentSel = annotations.firstOrNull { it.id == selectedId }
-                                                ?: hitTestList(annotations, norm.x, norm.y)?.also { selectedId = it.id }
+                                                ?: hitTestList(annotations, norm.x, norm.y)?.also {
+                                                    selectedId = it.id
+                                                    if (it is MarkupAnnotation.Text) syncTextStateFrom(it)
+                                                }
                                             activeHandle = currentSel?.let { handleAtPoint(it, norm.x, norm.y) }
                                             if (activeHandle == MarkupHandle.DELETE && currentSel != null) {
                                                 pushUndo(annotations)
@@ -573,6 +697,38 @@ fun PhotoMarkupScreen(
                         singleLine = false,
                         minLines = 2,
                     )
+                    Text("Font", style = MaterialTheme.typography.labelSmall, color = colors.muted)
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        MarkupFontFamily.entries.forEach { f ->
+                            val isSel = textFont == f
+                            Surface(
+                                onClick = { textFont = f },
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (isSel) SafetyOrange.copy(alpha = if (colors.isDark) 0.24f else 0.14f) else colors.input,
+                                border = BorderStroke(1.dp, if (isSel) SafetyOrange else colors.hairline),
+                                modifier = Modifier.testTag("dialog_font_${f.wire}"),
+                            ) {
+                                Text(
+                                    text = f.label,
+                                    fontFamily = f.toComposeFontFamily(),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (isSel) {
+                                        if (colors.isDark) Color.White else Color(0xFFC2410C)
+                                    } else colors.onCanvas,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                )
+                            }
+                        }
+                    }
+                    Text("Style", style = MaterialTheme.typography.labelSmall, color = colors.muted)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        JobsiteFilterChip(label = "B", selected = textBold, onClick = { textBold = !textBold })
+                        JobsiteFilterChip(label = "I", selected = textItalic, onClick = { textItalic = !textItalic })
+                        JobsiteFilterChip(label = "U", selected = textUnderline, onClick = { textUnderline = !textUnderline })
+                    }
                     Text("Background", style = MaterialTheme.typography.labelSmall, color = colors.muted)
                     Row(
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -610,10 +766,12 @@ fun PhotoMarkupScreen(
                                         )
                                     } else ann
                                 }
+                                selectedId = editId
                             } else {
                                 val pt = pendingTextPoint ?: MarkupPoint(0.15f, 0.15f)
+                                val newId = createMarkupId()
                                 annotations = annotations + MarkupAnnotation.Text(
-                                    id = createMarkupId(),
+                                    id = newId,
                                     colorHex = colorHex,
                                     x = pt.x,
                                     y = pt.y,
@@ -625,6 +783,7 @@ fun PhotoMarkupScreen(
                                     underline = textUnderline,
                                     font = textFont,
                                 )
+                                selectedId = newId
                             }
                         }
                         pendingTextPoint = null
@@ -677,6 +836,161 @@ fun PhotoMarkupScreen(
                     TextButton(onClick = { confirmDiscard = false; onBack() }) { Text("Discard", color = colors.danger) }
                 }
             },
+        )
+    }
+}
+
+private fun MarkupFontFamily.toComposeFontFamily(): FontFamily = when (this) {
+    MarkupFontFamily.HAND -> PatrickHandFontFamily
+    MarkupFontFamily.SANS -> FontFamily.SansSerif
+    MarkupFontFamily.SERIF -> FontFamily.Serif
+    MarkupFontFamily.MONO -> FontFamily.Monospace
+}
+
+private fun MarkupShape.accessibleName(): String = when (this) {
+    MarkupShape.CIRCLE -> "Circle"
+    MarkupShape.ARROW -> "Arrow"
+    MarkupShape.RECTANGLE -> "Rectangle"
+    MarkupShape.TRIANGLE -> "Triangle"
+    MarkupShape.CLOUD -> "Revision Cloud"
+}
+
+@Composable
+private fun ShapeIconButton(
+    shape: MarkupShape,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val description = shape.accessibleName()
+    val strokeColor = if (selected) SafetyOrange else Color.White
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(10.dp),
+        color = if (selected) SafetyOrange.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.08f),
+        border = BorderStroke(
+            width = if (selected) 2.dp else 1.dp,
+            color = if (selected) SafetyOrange else Color.White.copy(alpha = 0.24f),
+        ),
+        modifier = Modifier
+            .size(width = 48.dp, height = 42.dp)
+            .semantics {
+                contentDescription = description
+                role = Role.Button
+                this.selected = selected
+            }
+            .testTag("markup_shape_${shape.name.lowercase()}"),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Canvas(modifier = Modifier.size(24.dp)) {
+                val stroke = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                val pad = 2.5.dp.toPx()
+                val w = size.width - pad * 2f
+                val h = size.height - pad * 2f
+                when (shape) {
+                    MarkupShape.CIRCLE -> {
+                        drawOval(
+                            color = strokeColor,
+                            topLeft = Offset(pad, pad),
+                            size = Size(w, h),
+                            style = stroke,
+                        )
+                    }
+                    MarkupShape.RECTANGLE -> {
+                        drawRect(
+                            color = strokeColor,
+                            topLeft = Offset(pad, pad + h * 0.1f),
+                            size = Size(w, h * 0.8f),
+                            style = stroke,
+                        )
+                    }
+                    MarkupShape.TRIANGLE -> {
+                        val path = Path().apply {
+                            moveTo(size.width / 2f, pad)
+                            lineTo(size.width - pad, size.height - pad)
+                            lineTo(pad, size.height - pad)
+                            close()
+                        }
+                        drawPath(path = path, color = strokeColor, style = stroke)
+                    }
+                    MarkupShape.ARROW -> {
+                        val start = Offset(pad, size.height - pad)
+                        val end = Offset(size.width - pad, pad)
+                        drawLine(
+                            color = strokeColor,
+                            start = start,
+                            end = end,
+                            strokeWidth = stroke.width,
+                            cap = StrokeCap.Round,
+                        )
+                        val headLen = size.width * 0.34f
+                        val headPath = Path().apply {
+                            moveTo(end.x - headLen, end.y)
+                            lineTo(end.x, end.y)
+                            lineTo(end.x, end.y + headLen)
+                        }
+                        drawPath(path = headPath, color = strokeColor, style = stroke)
+                    }
+                    MarkupShape.CLOUD -> {
+                        val cx = size.width / 2f
+                        val cy = size.height / 2f
+                        val rx = w * 0.38f
+                        val ry = h * 0.30f
+                        val lobes = 8
+                        val step = (2.0 * PI / lobes).toFloat()
+                        val puff = min(rx, ry) * 0.45f
+                        val path = Path()
+                        for (i in 0 until lobes) {
+                            val a0 = i * step
+                            val a1 = (i + 1) * step
+                            val am = (a0 + a1) / 2f
+                            val x0 = cx + rx * cos(a0)
+                            val y0 = cy + ry * sin(a0)
+                            val x1 = cx + rx * cos(a1)
+                            val y1 = cy + ry * sin(a1)
+                            val xc = cx + (rx + puff) * cos(am)
+                            val yc = cy + (ry + puff) * sin(am)
+                            if (i == 0) path.moveTo(x0, y0)
+                            path.quadraticTo(xc, yc, x1, y1)
+                        }
+                        path.close()
+                        drawPath(path = path, color = strokeColor, style = stroke)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DarkToolbarChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    fontFamily: FontFamily? = null,
+    fontWeight: FontWeight? = null,
+    fontStyle: FontStyle? = null,
+    textDecoration: TextDecoration? = null,
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(10.dp),
+        color = if (selected) SafetyOrange.copy(alpha = 0.26f) else Color.White.copy(alpha = 0.08f),
+        border = BorderStroke(
+            width = if (selected) 1.5.dp else 1.dp,
+            color = if (selected) SafetyOrange else Color.White.copy(alpha = 0.24f),
+        ),
+        modifier = modifier,
+    ) {
+        Text(
+            text = label,
+            color = if (selected) Color.White else Color(0xFFE5E7EB),
+            style = MaterialTheme.typography.labelMedium,
+            fontFamily = fontFamily,
+            fontWeight = fontWeight,
+            fontStyle = fontStyle,
+            textDecoration = textDecoration,
+            modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
         )
     }
 }
