@@ -1,22 +1,25 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://ai.google.dev/static/site-assets/images/share-ais-513315318.png" />
-</div>
+# FieldPunch
 
-# Run and deploy your AI Studio app
+An offline-first Android construction punch list and field inspection app built with **Kotlin** and **Jetpack Compose** for superintendents, project managers, and subcontractors walking active jobsites.
 
-This contains everything you need to run your app locally.
+## Features
+- **Project & Roster Management:** Multi-step project creation wizard, custom cover photos, and reusable trade and subcontractor rosters.
+- **Punch List Workflow:** Create, edit, filter, and group punch items by status, location, trade, or priority, with full update history tracking and recently deleted recovery.
+- **Photo Capture & Markup:** In-app CameraX photo capture with built-in markup tools and photo preview.
+- **Offline-First Storage:** Local persistence using Room and DataStore Preferences—no account or cloud sync required.
+- **Exporting:** Generate and share punch list PDF/CSV reports directly from the device.
 
-View your app in AI Studio: https://ai.studio/apps/6fac1a1e-cc08-4e3a-a867-28baae91f5ba
+## Tech Stack
+- **Language:** Kotlin
+- **UI:** Jetpack Compose + Material 3
+- **Local Data:** Room, DataStore Preferences
+- **Camera & Media:** CameraX, Coil
+- **Build System:** Gradle (Kotlin DSL)
 
-## Run Locally
+## Running Locally
 
-**Prerequisites:**  [Android Studio](https://developer.android.com/studio)
+**Prerequisites:** [Android Studio](https://developer.android.com/studio)
 
-
-1. Open Android Studio
-2. Select **Open** and choose the directory containing this project
-3. Allow Android Studio to fix any incompatibilities as it imports the project.
-4. Create a file named `.env` in the project directory and set `GEMINI_API_KEY` in that file to your Gemini API key (see `.env.example` for an example)
-5. Remove this line from the app's `build.gradle.kts` file: `signingConfig = signingConfigs.getByName("debugConfig")`
-6. Run the app on an emulator or physical device
-7. If you have already published your app in AI Studio, please [request upload key reset](https://support.google.com/googleplay/android-developer/answer/9842756#zippy=%2Crequest-an-upload-key-reset) in Google Play Console.
+1. Clone this repository:
+   ```bash
+   git clone [https://github.com/MudassarMemon/fieldpunch.git](https://github.com/MudassarMemon/fieldpunch.git)
