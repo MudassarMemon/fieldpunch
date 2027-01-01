@@ -78,3 +78,7 @@ If the keystore file exists, release builds are signed with it. Never commit key
 ## Demo
 
 <!-- Demo GIFs will be added here. -->
+
+## Play Store launch
+
+Launch drafts, declarations, graphics, and the ordered checklist are in [docs/play-store/launch-checklist.md](docs/play-store/launch-checklist.md).
