@@ -4,9 +4,19 @@ plugins {
   alias(libs.plugins.google.devtools.ksp)
 }
 
+val generatedPrivacyAssetsDir = layout.buildDirectory.dir("generated/privacy_assets")
+val syncPrivacyPolicy = tasks.register<Copy>("syncPrivacyPolicy") {
+  from(rootProject.layout.projectDirectory.file("PRIVACY.md"))
+  into(generatedPrivacyAssetsDir)
+}
+
 android {
   namespace = "com.fieldpunch.app"
   compileSdk { version = release(37) { minorApiLevel = 0 } }
+
+  sourceSets {
+    getByName("main").assets.directories.add(generatedPrivacyAssetsDir.get().asFile.absolutePath)
+  }
 
   defaultConfig {
     applicationId = "com.fieldpunch.app"
@@ -86,7 +96,6 @@ dependencies {
   implementation(libs.coil.compose)
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.coroutines.core)
-  implementation(libs.play.services.location)
   testImplementation(libs.androidx.compose.ui.test.junit4)
   testImplementation(libs.androidx.core)
   testImplementation(libs.androidx.junit)
@@ -101,4 +110,10 @@ dependencies {
   debugImplementation(libs.androidx.compose.ui.test.manifest)
   debugImplementation(libs.androidx.compose.ui.tooling)
   "ksp"(libs.androidx.room.compiler)
+}
+
+tasks.configureEach {
+  if (name == "preBuild" || (name.startsWith("merge") && name.endsWith("Assets"))) {
+    dependsOn(syncPrivacyPolicy)
+  }
 }
