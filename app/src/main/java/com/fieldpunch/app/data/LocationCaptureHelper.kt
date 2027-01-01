@@ -32,6 +32,11 @@ val LOCATION_PERMISSIONS: Array<String> = arrayOf(
 
 const val GPS_RATIONALE_MESSAGE: String = "Adds GPS to photo stamps. Stays on this device."
 
+const val GPS_LOCATION_BUTTON_UNAVAILABLE_MESSAGE: String =
+    "GPS unavailable. Photos still save without location."
+
+fun usesSystemLocationButton(sdkInt: Int = Build.VERSION.SDK_INT): Boolean = sdkInt >= 37
+
 enum class GpsPermissionState {
     OFF,
     RATIONALE_NEEDED,

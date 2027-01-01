@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -83,12 +84,15 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.core.locationbutton.compose.LocationButton
+import androidx.core.locationbutton.compose.LocationButtonTextType
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import coil.compose.AsyncImage
 import com.fieldpunch.app.R
 import com.fieldpunch.app.data.CAMERA_PERMISSION
+import com.fieldpunch.app.data.GPS_LOCATION_BUTTON_UNAVAILABLE_MESSAGE
 import com.fieldpunch.app.data.GPS_RATIONALE_MESSAGE
 import com.fieldpunch.app.data.GpsChipAction
 import com.fieldpunch.app.data.GpsPermissionState
@@ -110,6 +114,7 @@ import com.fieldpunch.app.data.resolveGpsPermissionState
 import com.fieldpunch.app.data.resolveGpsUiState
 import com.fieldpunch.app.data.shouldShowCameraRationale
 import com.fieldpunch.app.data.shouldShowLocationRationale
+import com.fieldpunch.app.data.usesSystemLocationButton
 import com.fieldpunch.app.ui.components.JobsiteOutlinedButton
 import com.fieldpunch.app.ui.components.JobsiteTopBar
 import com.fieldpunch.app.ui.theme.LocalJobsiteColors
@@ -135,6 +140,7 @@ fun PhotoCaptureScreen(
     onContinue: () -> Unit,
     onSaveDraftAndExit: () -> Unit,
     onDiscardAndExit: () -> Unit,
+    useSystemLocationButton: Boolean = usesSystemLocationButton(),
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -159,12 +165,15 @@ fun PhotoCaptureScreen(
     var hasRequestedLocation by remember { mutableStateOf(false) }
     var requestedLocationAfterRationale by remember { mutableStateOf(false) }
     var deniedLocationAfterRationale by remember { mutableStateOf(false) }
+    var hasFineLocation by remember { mutableStateOf(hasFineLocationPermission(context)) }
+    var hasCoarseLocation by remember { mutableStateOf(hasCoarseLocationPermission(context)) }
+    var locationButtonError by remember { mutableStateOf(false) }
     var gpsPermissionState by remember {
         mutableStateOf(
             resolveGpsPermissionState(
-                hasFine = hasFineLocationPermission(context),
-                hasCoarse = hasCoarseLocationPermission(context),
-                shouldShowRationale = shouldShowLocationRationale(context),
+                hasFine = hasFineLocation,
+                hasCoarse = hasCoarseLocation,
+                shouldShowRationale = if (useSystemLocationButton) false else shouldShowLocationRationale(context),
                 hasRequestedBefore = false,
             )
         )
@@ -194,18 +203,24 @@ fun PhotoCaptureScreen(
         val fine = hasFineLocationPermission(context)
         val coarse = hasCoarseLocationPermission(context)
         val wasGranted = gpsPermissionState == GpsPermissionState.GRANTED
+        val wasFine = hasFineLocation
+        hasFineLocation = fine
+        hasCoarseLocation = coarse
         if (fine || coarse) {
             deniedLocationAfterRationale = false
+        }
+        if (fine) {
+            locationButtonError = false
         }
         val nextGps = resolveGpsPermissionState(
             hasFine = fine,
             hasCoarse = coarse,
-            shouldShowRationale = shouldShowLocationRationale(context),
-            hasRequestedBefore = hasRequestedLocation,
-            deniedAfterRationale = deniedLocationAfterRationale,
+            shouldShowRationale = if (useSystemLocationButton) false else shouldShowLocationRationale(context),
+            hasRequestedBefore = if (useSystemLocationButton) false else hasRequestedLocation,
+            deniedAfterRationale = if (useSystemLocationButton) false else deniedLocationAfterRationale,
         )
         gpsPermissionState = nextGps
-        if (nextGps == GpsPermissionState.GRANTED && (!wasGranted || (latitude == null && longitude == null))) {
+        if (nextGps == GpsPermissionState.GRANTED && (!wasGranted || (!wasFine && fine) || (latitude == null && longitude == null))) {
             locationFetchToken++
         } else if (nextGps != GpsPermissionState.GRANTED) {
             latitude = null
@@ -243,6 +258,8 @@ fun PhotoCaptureScreen(
             hasFineLocationPermission(context)
         val coarse = grants[android.Manifest.permission.ACCESS_COARSE_LOCATION] == true ||
             hasCoarseLocationPermission(context)
+        hasFineLocation = fine
+        hasCoarseLocation = coarse
         val granted = fine || coarse
         if (granted) {
             deniedLocationAfterRationale = false
@@ -333,6 +350,24 @@ fun PhotoCaptureScreen(
     )
 
     fun handleGpsChipTap() {
+        if (useSystemLocationButton) {
+            val fine = hasFineLocationPermission(context)
+            val coarse = hasCoarseLocationPermission(context)
+            hasFineLocation = fine
+            hasCoarseLocation = coarse
+            if (fine || coarse) {
+                gpsPermissionState = GpsPermissionState.GRANTED
+                if (!isFetchingLocation) {
+                    locationFetchToken++
+                }
+            } else {
+                gpsPermissionState = GpsPermissionState.OFF
+                latitude = null
+                longitude = null
+                isFetchingLocation = false
+            }
+            return
+        }
         when (gpsChipActionFor(gpsUiState)) {
             GpsChipAction.SHOW_RATIONALE -> showGpsRationaleDialog = true
             GpsChipAction.OPEN_SETTINGS -> showGpsSettingsDialog = true
@@ -523,50 +558,111 @@ fun PhotoCaptureScreen(
                         color = Color.White,
                         style = MaterialTheme.typography.labelSmall,
                     )
-                    val gpsIcon = when (gpsUiState) {
-                        is GpsUiState.Ready -> Icons.Default.GpsFixed
-                        GpsUiState.Fetching, GpsUiState.Unavailable -> Icons.Default.GpsNotFixed
-                        GpsUiState.Off, GpsUiState.RationaleNeeded, GpsUiState.PermanentlyDenied -> Icons.Default.GpsOff
-                    }
-                    val gpsAccent = when (gpsUiState) {
-                        is GpsUiState.Ready -> Color(0xFF22C55E)
-                        GpsUiState.Fetching -> SafetyOrange
-                        GpsUiState.PermanentlyDenied -> Color(0xFFFCA5A5)
-                        else -> Color.White.copy(alpha = 0.85f)
-                    }
-                    Surface(
-                        onClick = ::handleGpsChipTap,
-                        shape = RoundedCornerShape(8.dp),
-                        color = if (gpsUiState is GpsUiState.Ready) {
-                            Color(0xFF22C55E).copy(alpha = 0.16f)
-                        } else {
-                            Color.White.copy(alpha = 0.12f)
-                        },
-                        border = BorderStroke(
-                            1.dp,
-                            if (gpsUiState is GpsUiState.Ready) {
-                                Color(0xFF22C55E).copy(alpha = 0.5f)
+                    val showGpsChip = !useSystemLocationButton || hasFineLocation || hasCoarseLocation
+                    if (showGpsChip) {
+                        val gpsIcon = when (gpsUiState) {
+                            is GpsUiState.Ready -> Icons.Default.GpsFixed
+                            GpsUiState.Fetching, GpsUiState.Unavailable -> Icons.Default.GpsNotFixed
+                            GpsUiState.Off, GpsUiState.RationaleNeeded, GpsUiState.PermanentlyDenied -> Icons.Default.GpsOff
+                        }
+                        val gpsAccent = when (gpsUiState) {
+                            is GpsUiState.Ready -> Color(0xFF22C55E)
+                            GpsUiState.Fetching -> SafetyOrange
+                            GpsUiState.PermanentlyDenied -> Color(0xFFFCA5A5)
+                            else -> Color.White.copy(alpha = 0.85f)
+                        }
+                        Surface(
+                            onClick = ::handleGpsChipTap,
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (gpsUiState is GpsUiState.Ready) {
+                                Color(0xFF22C55E).copy(alpha = 0.16f)
                             } else {
-                                Color.White.copy(alpha = 0.26f)
+                                Color.White.copy(alpha = 0.12f)
                             },
-                        ),
-                        modifier = Modifier.testTag("capture_gps_chip"),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            border = BorderStroke(
+                                1.dp,
+                                if (gpsUiState is GpsUiState.Ready) {
+                                    Color(0xFF22C55E).copy(alpha = 0.5f)
+                                } else {
+                                    Color.White.copy(alpha = 0.26f)
+                                },
+                            ),
+                            modifier = Modifier.testTag("capture_gps_chip"),
                         ) {
-                            Icon(
-                                imageVector = gpsIcon,
-                                contentDescription = null,
-                                tint = gpsAccent,
-                                modifier = Modifier.size(14.dp),
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Icon(
+                                    imageVector = gpsIcon,
+                                    contentDescription = null,
+                                    tint = gpsAccent,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                                Text(
+                                    text = gpsChipLabel(gpsUiState),
+                                    color = gpsAccent,
+                                    style = MaterialTheme.typography.labelSmall,
+                                )
+                            }
+                        }
+                    }
+                    if (useSystemLocationButton && !hasFineLocation) {
+                        if (locationButtonError) {
+                            Text(
+                                text = GPS_LOCATION_BUTTON_UNAVAILABLE_MESSAGE,
+                                color = Color(0xFFFCA5A5),
+                                style = MaterialTheme.typography.labelSmall,
+                                modifier = Modifier
+                                    .widthIn(max = 240.dp)
+                                    .testTag("capture_location_button_error"),
+                            )
+                        } else {
+                            LocationButton(
+                                modifier = Modifier
+                                    .widthIn(min = 216.dp, max = 240.dp)
+                                    .height(48.dp)
+                                    .testTag("capture_location_button"),
+                                backgroundColor = SafetyOrangeFilled,
+                                cornerRadius = 10.dp,
+                                iconTint = Color.White,
+                                textType = LocationButtonTextType.UsePreciseLocation,
+                                textColor = Color.White,
+                                onRequestPermissions = {},
+                                onError = {
+                                    locationButtonError = true
+                                },
+                                onPermissionResult = { granted ->
+                                    if (granted) {
+                                        locationButtonError = false
+                                        hasFineLocation = true
+                                        hasCoarseLocation = hasCoarseLocationPermission(context)
+                                        gpsPermissionState = GpsPermissionState.GRANTED
+                                        locationFetchToken++
+                                    } else {
+                                        val fine = hasFineLocationPermission(context)
+                                        val coarse = hasCoarseLocationPermission(context)
+                                        hasFineLocation = fine
+                                        hasCoarseLocation = coarse
+                                        if (fine || coarse) {
+                                            gpsPermissionState = GpsPermissionState.GRANTED
+                                        } else {
+                                            gpsPermissionState = GpsPermissionState.OFF
+                                            latitude = null
+                                            longitude = null
+                                            isFetchingLocation = false
+                                        }
+                                    }
+                                },
                             )
                             Text(
-                                text = gpsChipLabel(gpsUiState),
-                                color = gpsAccent,
+                                text = GPS_RATIONALE_MESSAGE,
+                                color = Color.White.copy(alpha = 0.85f),
                                 style = MaterialTheme.typography.labelSmall,
+                                modifier = Modifier
+                                    .widthIn(max = 240.dp)
+                                    .testTag("capture_location_rationale"),
                             )
                         }
                     }
@@ -718,8 +814,8 @@ fun PhotoCaptureScreen(
         }
     }
 
-    // Optional GPS rationale dialog shown before requesting runtime location permission
-    if (showGpsRationaleDialog) {
+    // Optional GPS rationale dialog shown before requesting runtime location permission (below API 37 only)
+    if (!useSystemLocationButton && showGpsRationaleDialog) {
         AlertDialog(
             onDismissRequest = { showGpsRationaleDialog = false },
             containerColor = colors.card,
@@ -753,8 +849,8 @@ fun PhotoCaptureScreen(
         )
     }
 
-    // Permanently denied GPS settings dialog
-    if (showGpsSettingsDialog) {
+    // Permanently denied GPS settings dialog (below API 37 only)
+    if (!useSystemLocationButton && showGpsSettingsDialog) {
         AlertDialog(
             onDismissRequest = { showGpsSettingsDialog = false },
             containerColor = colors.card,

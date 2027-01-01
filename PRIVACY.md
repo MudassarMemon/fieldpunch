@@ -34,7 +34,8 @@ Everything you create or import in FieldPunch stays on your device inside the ap
 FieldPunch requests only the minimum runtime permissions needed for optional capture features:
 
 - **Camera (`CAMERA`):** Used to capture live jobsite photos for punch items and re-walk updates. Optional — you can skip the camera or import existing photos using the system photo picker.
-- **Location (`ACCESS_FINE_LOCATION` and `ACCESS_COARSE_LOCATION`):** Optional. Requested only if you tap the GPS toggle on the camera screen to stamp live photos with your location. You may allow precise location, approximate location, or deny location entirely; photos still capture and save normally without it.
+- **Location (`ACCESS_FINE_LOCATION` and `ACCESS_COARSE_LOCATION`):** Optional. Location is requested only if you choose to add GPS to photo stamps on the camera screen. On Android 17 (API 37) and later, precise location is requested through the Android system location button and lasts for the current app session. On earlier Android versions, tapping the GPS control shows a short explanation and then the standard permission prompt, where you may allow precise location, approximate location, or deny location. Approximate location can still be used for photo stamps when precise location is not granted. Photos still capture and save normally without location.
+- **Location button (`USE_LOCATION_BUTTON`):** Declared so Android can show the system location button on Android 17 and later. It does not give FieldPunch ongoing location access by itself.
 
 FieldPunch does **not** declare or use the `INTERNET` permission, background location permissions, contacts, microphone, or phone-state permissions.
 

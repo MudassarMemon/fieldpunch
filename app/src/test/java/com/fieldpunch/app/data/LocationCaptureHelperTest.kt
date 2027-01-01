@@ -1,12 +1,16 @@
 package com.fieldpunch.app.data
 
 import android.Manifest
+import android.app.Application
 import android.content.Context
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.fieldpunch.app.ui.screens.PhotoCaptureScreen
@@ -20,6 +24,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -194,5 +199,110 @@ class LocationCaptureHelperTest {
         composeRule.onNodeWithTag("gps_rationale_cancel_button").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText(GPS_RATIONALE_MESSAGE).assertDoesNotExist()
+    }
+
+    @Test
+    fun `usesSystemLocationButton returns false below API 37 and true for API 37 and above`() {
+        assertFalse(usesSystemLocationButton(24))
+        assertFalse(usesSystemLocationButton(36))
+        assertTrue(usesSystemLocationButton(37))
+        assertTrue(usesSystemLocationButton(38))
+    }
+
+    @Test
+    fun `PhotoCaptureScreen on API 37 branch shows system location button and rationale without old chip`() {
+        composeRule.setContent {
+            FieldPunchTheme(darkTheme = true) {
+                PhotoCaptureScreen(
+                    sessionPhotos = emptyList(),
+                    attachMode = false,
+                    rewalkMode = false,
+                    onAddUris = {},
+                    onAddCapturedFile = { _, _ -> },
+                    onRemoveSessionPhoto = {},
+                    onMarkupSessionPhoto = {},
+                    onBack = {},
+                    onContinue = {},
+                    onSaveDraftAndExit = {},
+                    onDiscardAndExit = {},
+                    useSystemLocationButton = true,
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("grant_camera_permission_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("capture_location_button")
+            .assertIsDisplayed()
+            .assertWidthIsAtLeast(48.dp)
+            .assertHeightIsAtLeast(48.dp)
+        composeRule.onNodeWithText(GPS_RATIONALE_MESSAGE).assertIsDisplayed()
+        composeRule.onNodeWithTag("capture_gps_chip").assertDoesNotExist()
+        composeRule.onNodeWithTag("gps_rationale_allow_button").assertDoesNotExist()
+    }
+
+    @Test
+    fun `PhotoCaptureScreen on API 37 branch keeps approximate chip and still offers system location button when only COARSE is granted`() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        Shadows.shadowOf(app).grantPermissions(Manifest.permission.ACCESS_COARSE_LOCATION)
+
+        composeRule.setContent {
+            FieldPunchTheme(darkTheme = true) {
+                PhotoCaptureScreen(
+                    sessionPhotos = emptyList(),
+                    attachMode = false,
+                    rewalkMode = false,
+                    onAddUris = {},
+                    onAddCapturedFile = { _, _ -> },
+                    onRemoveSessionPhoto = {},
+                    onMarkupSessionPhoto = {},
+                    onBack = {},
+                    onContinue = {},
+                    onSaveDraftAndExit = {},
+                    onDiscardAndExit = {},
+                    useSystemLocationButton = true,
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("capture_gps_chip").assertIsDisplayed()
+        composeRule.onNodeWithTag("capture_location_button")
+            .assertIsDisplayed()
+            .assertWidthIsAtLeast(48.dp)
+            .assertHeightIsAtLeast(48.dp)
+        composeRule.onNodeWithText(GPS_RATIONALE_MESSAGE).assertIsDisplayed()
+
+        // Tapping the approximate chip refreshes without opening the legacy rationale or settings dialog
+        composeRule.onNodeWithTag("capture_gps_chip").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("gps_rationale_allow_button").assertDoesNotExist()
+        composeRule.onNodeWithTag("gps_open_settings_button").assertDoesNotExist()
+    }
+
+    @Test
+    fun `PhotoCaptureScreen on API 37 branch shows GPS chip and hides system location button when FINE is granted`() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        Shadows.shadowOf(app).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION)
+
+        composeRule.setContent {
+            FieldPunchTheme(darkTheme = true) {
+                PhotoCaptureScreen(
+                    sessionPhotos = emptyList(),
+                    attachMode = false,
+                    rewalkMode = false,
+                    onAddUris = {},
+                    onAddCapturedFile = { _, _ -> },
+                    onRemoveSessionPhoto = {},
+                    onMarkupSessionPhoto = {},
+                    onBack = {},
+                    onContinue = {},
+                    onSaveDraftAndExit = {},
+                    onDiscardAndExit = {},
+                    useSystemLocationButton = true,
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("capture_gps_chip").assertIsDisplayed()
+        composeRule.onNodeWithTag("capture_location_button").assertDoesNotExist()
     }
 }
