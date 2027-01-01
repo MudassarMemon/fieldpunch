@@ -38,6 +38,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
@@ -98,9 +99,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -111,8 +117,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
@@ -121,9 +130,11 @@ import com.example.data.PhotoEntity
 import com.example.data.ProjectEntity
 import com.example.data.PunchGroupBy
 import com.example.data.PunchItemEntity
+import com.example.data.PunchListRow
 import com.example.data.PunchPriority
 import com.example.data.PunchStatus
 import com.example.data.RecentlyDeletedNotice
+import com.example.data.buildPunchListRowsWithPlaceholders
 import com.example.data.countsForItems
 import com.example.data.deletedCompactLabel
 import com.example.data.displayPunchTitle
@@ -131,6 +142,7 @@ import com.example.data.extractProjectLocations
 import com.example.data.formatNoticeMessage
 import com.example.data.groupPunchItems
 import com.example.data.partialCompletionLabel
+import com.example.data.shouldShowDeletedPlaceholders
 import com.example.data.summarizeCardTrades
 import com.example.export.ExportOptions
 import com.example.export.ExportResult
@@ -292,6 +304,31 @@ fun ProjectDetailScreen(
     }
 
     val groups = remember(filteredItems, groupBy) { groupPunchItems(filteredItems, groupBy) }
+
+    val showPlaceholders = remember(showDeleted, groupBy, query, statusFilter, priorityFilter, tradeFilter) {
+        shouldShowDeletedPlaceholders(
+            showDeleted = showDeleted,
+            groupBy = groupBy,
+            query = query,
+            statusFilter = statusFilter,
+            priorityFilter = priorityFilter,
+            tradeFilter = tradeFilter,
+        )
+    }
+
+    val plainRows = remember(items, project.nextItemNumber, showPlaceholders) {
+        if (showPlaceholders) {
+            buildPunchListRowsWithPlaceholders(
+                items = items,
+                nextItemNumber = project.nextItemNumber,
+            )
+        } else {
+            emptyList()
+        }
+    }
+
+    val hasAnyAllocatedItems = items.isNotEmpty() || project.nextItemNumber > 1
+    val isListEmpty = if (showPlaceholders) plainRows.isEmpty() else filteredItems.isEmpty()
 
     val leadPhotoByItem = remember(photos) {
         val map = HashMap<Long, PhotoEntity>()
@@ -681,7 +718,7 @@ fun ProjectDetailScreen(
                 }
 
                 // Items or empty state
-                if (filteredItems.isEmpty()) {
+                if (isListEmpty) {
                     item(key = "empty_list") {
                         ElevatedCard(
                             shape = RoundedCornerShape(18.dp),
@@ -696,12 +733,12 @@ fun ProjectDetailScreen(
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 Text(
-                                    text = if (activeItems.isEmpty()) "No punch items yet" else "No matching punch items",
+                                    text = if (!hasAnyAllocatedItems) "No punch items yet" else "No matching punch items",
                                     style = MaterialTheme.typography.titleMedium,
                                     color = colors.onCanvas,
                                 )
                                 Text(
-                                    text = if (activeItems.isEmpty()) {
+                                    text = if (!hasAnyAllocatedItems) {
                                         "Tap Add item to capture a jobsite photo and log your first punch item."
                                     } else {
                                         "Try adjusting your search or clearing active filters."
@@ -726,6 +763,57 @@ fun ProjectDetailScreen(
                             }
                         }
                     }
+                } else if (showPlaceholders) {
+                    items(
+                        items = plainRows,
+                        key = { row ->
+                            when (row) {
+                                is PunchListRow.Item -> "item_${row.item.id}"
+                                is PunchListRow.DeletedPlaceholder ->
+                                    "deleted_placeholder_${row.startNumber}_${row.endNumber}"
+                            }
+                        },
+                    ) { row ->
+                        when (row) {
+                            is PunchListRow.Item -> {
+                                PunchItemCardRow(
+                                    item = row.item,
+                                    isSelected = row.item.id in selectedIds,
+                                    selectionMode = selectionMode,
+                                    leadPhoto = leadPhotoByItem[row.item.id],
+                                    photoCount = photoCountByItem[row.item.id] ?: 0,
+                                    onOpenItem = onOpenItem,
+                                    onCycleStatus = onCycleStatus,
+                                    onRestoreItems = onRestoreItems,
+                                    onBulkDelete = onBulkDelete,
+                                    onToggleSelection = ::toggleSelection,
+                                    onEnterSelection = { id ->
+                                        selectionMode = true
+                                        toggleSelection(id)
+                                    },
+                                )
+                            }
+                            is PunchListRow.DeletedPlaceholder -> {
+                                DeletedPlaceholderRow(
+                                    placeholder = row,
+                                    selectionMode = selectionMode,
+                                    onClick = {
+                                        if (row.hasRestorable) {
+                                            onOpenRecentlyDeleted()
+                                        } else {
+                                            scope.launch {
+                                                snackbarHostState.currentSnackbarData?.dismiss()
+                                                snackbarHostState.showSnackbar(
+                                                    message = "Permanently deleted",
+                                                    duration = SnackbarDuration.Short,
+                                                )
+                                            }
+                                        }
+                                    },
+                                )
+                            }
+                        }
+                    }
                 } else {
                     for (group in groups) {
                         if (group.header != null) {
@@ -740,285 +828,22 @@ fun ProjectDetailScreen(
                             }
                         }
                         items(group.items, key = { "${group.header}_${it.id}" }) { item ->
-                            val isDeleted = item.deletedAt != null
-                            val isSelected = item.id in selectedIds
-                            val leadPhoto = leadPhotoByItem[item.id]
-                            val photoCount = photoCountByItem[item.id] ?: 0
-                            val (tradesVisible, tradesMore) = summarizeCardTrades(item.trades, item.trade)
-
-                            val cardContent: @Composable () -> Unit = {
-                                Surface(
-                                    shape = RoundedCornerShape(16.dp),
-                                    color = if (isSelected) SafetyOrange.copy(alpha = 0.14f) else colors.card,
-                                    tonalElevation = if (isSelected) 4.dp else 1.dp,
-                                    border = BorderStroke(
-                                        width = if (isSelected) 1.5.dp else 1.dp,
-                                        color = if (isSelected) SafetyOrange else colors.hairline,
-                                    ),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .alpha(if (isDeleted) 0.65f else 1f)
-                                        .clip(RoundedCornerShape(16.dp))
-                                        .combinedClickable(
-                                            onClick = {
-                                                if (selectionMode && !isDeleted) {
-                                                    toggleSelection(item.id)
-                                                } else if (!isDeleted) {
-                                                    onOpenItem(item.id)
-                                                }
-                                            },
-                                            onLongClick = {
-                                                if (!isDeleted) {
-                                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                    selectionMode = true
-                                                    toggleSelection(item.id)
-                                                }
-                                            },
-                                        )
-                                        .testTag("punch_item_card_${item.itemNumber}"),
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(12.dp),
-                                        verticalAlignment = Alignment.Top,
-                                    ) {
-                                        if (selectionMode && !isDeleted) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(28.dp)
-                                                    .padding(end = 6.dp),
-                                                contentAlignment = Alignment.Center,
-                                            ) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(22.dp)
-                                                        .clip(CircleShape)
-                                                        .background(if (isSelected) SafetyOrange else Color.Transparent)
-                                                        .border(
-                                                            1.5.dp,
-                                                            if (isSelected) SafetyOrange else colors.muted,
-                                                            CircleShape,
-                                                        ),
-                                                    contentAlignment = Alignment.Center,
-                                                ) {
-                                                    if (isSelected) {
-                                                        Icon(
-                                                            Icons.Default.Check,
-                                                            contentDescription = "Selected",
-                                                            tint = Color.White,
-                                                            modifier = Modifier.size(14.dp),
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                        }
-
-                                        // Photo thumb
-                                        Box(
-                                            modifier = Modifier
-                                                .size(66.dp)
-                                                .clip(RoundedCornerShape(12.dp))
-                                                .background(colors.input)
-                                                .border(1.dp, colors.hairline, RoundedCornerShape(12.dp)),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            val file = leadPhoto?.displayPath?.takeIf { it.isNotBlank() }?.let { File(it) }
-                                            if (file != null && file.exists()) {
-                                                AsyncImage(
-                                                    model = file,
-                                                    contentDescription = displayPunchTitle(item.title),
-                                                    contentScale = ContentScale.Crop,
-                                                    modifier = Modifier.fillMaxSize(),
-                                                )
-                                            } else {
-                                                Icon(
-                                                    Icons.Default.PhotoCamera,
-                                                    contentDescription = null,
-                                                    tint = colors.muted.copy(alpha = 0.5f),
-                                                    modifier = Modifier.size(24.dp),
-                                                )
-                                            }
-                                            if (photoCount > 1) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .align(Alignment.BottomEnd)
-                                                        .padding(4.dp)
-                                                        .clip(RoundedCornerShape(6.dp))
-                                                        .background(Color.Black.copy(alpha = 0.72f))
-                                                        .padding(horizontal = 5.dp, vertical = 1.dp),
-                                                ) {
-                                                    Text(
-                                                        text = "+${photoCount - 1}",
-                                                        color = Color.White,
-                                                        fontFamily = JetBrainsMonoFontFamily,
-                                                        fontSize = 10.sp,
-                                                        fontWeight = FontWeight.Bold,
-                                                    )
-                                                }
-                                            }
-                                        }
-
-                                        Spacer(Modifier.width(12.dp))
-
-                                        Column(
-                                            modifier = Modifier.weight(1f),
-                                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                                        ) {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                            ) {
-                                                Text(
-                                                    text = "#${item.itemNumber}",
-                                                    style = MaterialTheme.typography.labelMedium,
-                                                    fontFamily = JetBrainsMonoFontFamily,
-                                                    color = SafetyOrange,
-                                                )
-                                                Text(
-                                                    text = displayPunchTitle(item.title),
-                                                    style = MaterialTheme.typography.titleSmall,
-                                                    color = colors.onCanvas,
-                                                    maxLines = 2,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                    modifier = Modifier.weight(1f),
-                                                )
-                                            }
-
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                            ) {
-                                                if (isDeleted) {
-                                                    Surface(
-                                                        shape = RoundedCornerShape(8.dp),
-                                                        color = colors.danger.copy(alpha = 0.16f),
-                                                        modifier = Modifier.weight(1f, fill = false),
-                                                    ) {
-                                                        Text(
-                                                            text = "Deleted · ${deletedCompactLabel(item.deletedAt)}",
-                                                            color = colors.danger,
-                                                            style = MaterialTheme.typography.labelSmall,
-                                                            maxLines = 1,
-                                                            softWrap = false,
-                                                            overflow = TextOverflow.Ellipsis,
-                                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                                        )
-                                                    }
-                                                    TextButton(
-                                                        onClick = { onRestoreItems(listOf(item.id)) },
-                                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                                    ) {
-                                                        Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(14.dp))
-                                                        Spacer(Modifier.width(4.dp))
-                                                        Text(
-                                                            "Restore",
-                                                            color = SafetyOrange,
-                                                            style = MaterialTheme.typography.labelSmall,
-                                                            maxLines = 1,
-                                                            softWrap = false,
-                                                        )
-                                                    }
-                                                } else {
-                                                    StatusPill(
-                                                        status = item.status,
-                                                        onClick = if (!selectionMode) {
-                                                            {
-                                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                                onCycleStatus(item.id)
-                                                            }
-                                                        } else null,
-                                                    )
-                                                    PriorityPill(priority = item.priority)
-                                                    if (item.dueDateIso != null) {
-                                                        Text(
-                                                            text = item.dueDateIso,
-                                                            style = MaterialTheme.typography.labelSmall,
-                                                            fontFamily = JetBrainsMonoFontFamily,
-                                                            color = colors.muted,
-                                                            maxLines = 1,
-                                                            softWrap = false,
-                                                            overflow = TextOverflow.Ellipsis,
-                                                            modifier = Modifier.weight(1f, fill = false),
-                                                        )
-                                                    }
-                                                }
-                                            }
-
-                                            if (item.location.isNotBlank()) {
-                                                Text(
-                                                    text = "Room: ${item.location}",
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = colors.muted,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                )
-                                            }
-                                            Text(
-                                                text = if (tradesMore > 0) "Trade: $tradesVisible +$tradesMore" else "Trade: $tradesVisible",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = colors.muted,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                            if (item.subcontractors.isNotEmpty()) {
-                                                Text(
-                                                    text = partialCompletionLabel(item.subcontractors),
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = SafetyOrange.copy(alpha = 0.9f),
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
-                            if (!isDeleted && !selectionMode) {
-                                val dismissState = rememberSwipeToDismissBoxState(
-                                    confirmValueChange = { value ->
-                                        if (value == SwipeToDismissBoxValue.EndToStart) {
-                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                            onBulkDelete(listOf(item.id))
-                                            true
-                                        } else {
-                                            false
-                                        }
-                                    },
-                                )
-                                SwipeToDismissBox(
-                                    state = dismissState,
-                                    enableDismissFromStartToEnd = false,
-                                    backgroundContent = {
-                                        val bgColor by animateColorAsState(
-                                            targetValue = if (dismissState.targetValue == SwipeToDismissBoxValue.EndToStart) {
-                                                colors.danger
-                                            } else {
-                                                colors.danger.copy(alpha = 0.25f)
-                                            },
-                                            label = "swipe_bg",
-                                        )
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .clip(RoundedCornerShape(16.dp))
-                                                .background(bgColor)
-                                                .padding(horizontal = 20.dp),
-                                            contentAlignment = Alignment.CenterEnd,
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.Delete,
-                                                contentDescription = "Delete item",
-                                                tint = Color.White,
-                                            )
-                                        }
-                                    },
-                                ) {
-                                    cardContent()
-                                }
-                            } else {
-                                cardContent()
-                            }
+                            PunchItemCardRow(
+                                item = item,
+                                isSelected = item.id in selectedIds,
+                                selectionMode = selectionMode,
+                                leadPhoto = leadPhotoByItem[item.id],
+                                photoCount = photoCountByItem[item.id] ?: 0,
+                                onOpenItem = onOpenItem,
+                                onCycleStatus = onCycleStatus,
+                                onRestoreItems = onRestoreItems,
+                                onBulkDelete = onBulkDelete,
+                                onToggleSelection = ::toggleSelection,
+                                onEnterSelection = { id ->
+                                    selectionMode = true
+                                    toggleSelection(id)
+                                },
+                            )
                         }
                     }
                 }
@@ -1696,5 +1521,379 @@ private fun ToggleRow(label: String, checked: Boolean, onCheckedChange: (Boolean
             onCheckedChange = onCheckedChange,
             colors = SwitchDefaults.colors(checkedTrackColor = SafetyOrange),
         )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
+@Composable
+private fun PunchItemCardRow(
+    item: PunchItemEntity,
+    isSelected: Boolean,
+    selectionMode: Boolean,
+    leadPhoto: PhotoEntity?,
+    photoCount: Int,
+    onOpenItem: (Long) -> Unit,
+    onCycleStatus: (Long) -> Unit,
+    onRestoreItems: (List<Long>) -> Unit,
+    onBulkDelete: (List<Long>) -> Unit,
+    onToggleSelection: (Long) -> Unit,
+    onEnterSelection: (Long) -> Unit,
+) {
+    val colors = LocalJobsiteColors.current
+    val haptic = LocalHapticFeedback.current
+    val isDeleted = item.deletedAt != null
+    val (tradesVisible, tradesMore) = summarizeCardTrades(item.trades, item.trade)
+
+    val cardContent: @Composable () -> Unit = {
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = if (isSelected) SafetyOrange.copy(alpha = 0.14f) else colors.card,
+            tonalElevation = if (isSelected) 4.dp else 1.dp,
+            border = BorderStroke(
+                width = if (isSelected) 1.5.dp else 1.dp,
+                color = if (isSelected) SafetyOrange else colors.hairline,
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .alpha(if (isDeleted) 0.65f else 1f)
+                .clip(RoundedCornerShape(16.dp))
+                .combinedClickable(
+                    onClick = {
+                        if (selectionMode && !isDeleted) {
+                            onToggleSelection(item.id)
+                        } else if (!isDeleted) {
+                            onOpenItem(item.id)
+                        }
+                    },
+                    onLongClick = {
+                        if (!isDeleted) {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onEnterSelection(item.id)
+                        }
+                    },
+                )
+                .testTag("punch_item_card_${item.itemNumber}"),
+        ) {
+            Row(
+                modifier = Modifier.padding(12.dp),
+                verticalAlignment = Alignment.Top,
+            ) {
+                if (selectionMode && !isDeleted) {
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .padding(end = 6.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(22.dp)
+                                .clip(CircleShape)
+                                .background(if (isSelected) SafetyOrange else Color.Transparent)
+                                .border(
+                                    1.5.dp,
+                                    if (isSelected) SafetyOrange else colors.muted,
+                                    CircleShape,
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (isSelected) {
+                                Icon(
+                                    Icons.Default.Check,
+                                    contentDescription = "Selected",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Photo thumb
+                Box(
+                    modifier = Modifier
+                        .size(66.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(colors.input)
+                        .border(1.dp, colors.hairline, RoundedCornerShape(12.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val file = leadPhoto?.displayPath?.takeIf { it.isNotBlank() }?.let { File(it) }
+                    if (file != null && file.exists()) {
+                        AsyncImage(
+                            model = file,
+                            contentDescription = displayPunchTitle(item.title),
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    } else {
+                        Icon(
+                            Icons.Default.PhotoCamera,
+                            contentDescription = null,
+                            tint = colors.muted.copy(alpha = 0.5f),
+                            modifier = Modifier.size(24.dp),
+                        )
+                    }
+                    if (photoCount > 1) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(4.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(Color.Black.copy(alpha = 0.72f))
+                                .padding(horizontal = 5.dp, vertical = 1.dp),
+                        ) {
+                            Text(
+                                text = "+${photoCount - 1}",
+                                color = Color.White,
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
+                }
+
+                Spacer(Modifier.width(12.dp))
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = "#${item.itemNumber}",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontFamily = JetBrainsMonoFontFamily,
+                            color = SafetyOrange,
+                        )
+                        Text(
+                            text = displayPunchTitle(item.title),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = colors.onCanvas,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        if (isDeleted) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = colors.danger.copy(alpha = 0.16f),
+                                modifier = Modifier.weight(1f, fill = false),
+                            ) {
+                                Text(
+                                    text = "Deleted · ${deletedCompactLabel(item.deletedAt)}",
+                                    color = colors.danger,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                )
+                            }
+                            TextButton(
+                                onClick = { onRestoreItems(listOf(item.id)) },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                            ) {
+                                Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(14.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    "Restore",
+                                    color = SafetyOrange,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                        } else {
+                            StatusPill(
+                                status = item.status,
+                                onClick = if (!selectionMode) {
+                                    {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onCycleStatus(item.id)
+                                    }
+                                } else null,
+                            )
+                            PriorityPill(priority = item.priority)
+                            if (item.dueDateIso != null) {
+                                Text(
+                                    text = item.dueDateIso,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    color = colors.muted,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false),
+                                )
+                            }
+                        }
+                    }
+
+                    if (item.location.isNotBlank()) {
+                        Text(
+                            text = "Room: ${item.location}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.muted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Text(
+                        text = if (tradesMore > 0) "Trade: $tradesVisible +$tradesMore" else "Trade: $tradesVisible",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.muted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (item.subcontractors.isNotEmpty()) {
+                        Text(
+                            text = partialCompletionLabel(item.subcontractors),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = SafetyOrange.copy(alpha = 0.9f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (!isDeleted && !selectionMode) {
+        val dismissState = rememberSwipeToDismissBoxState(
+            confirmValueChange = { value ->
+                if (value == SwipeToDismissBoxValue.EndToStart) {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onBulkDelete(listOf(item.id))
+                    true
+                } else {
+                    false
+                }
+            },
+        )
+        SwipeToDismissBox(
+            state = dismissState,
+            enableDismissFromStartToEnd = false,
+            backgroundContent = {
+                val bgColor by animateColorAsState(
+                    targetValue = if (dismissState.targetValue == SwipeToDismissBoxValue.EndToStart) {
+                        colors.danger
+                    } else {
+                        colors.danger.copy(alpha = 0.25f)
+                    },
+                    label = "swipe_bg",
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(bgColor)
+                        .padding(horizontal = 20.dp),
+                    contentAlignment = Alignment.CenterEnd,
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Delete,
+                        contentDescription = "Delete item",
+                        tint = Color.White,
+                    )
+                }
+            },
+        ) {
+            cardContent()
+        }
+    } else {
+        cardContent()
+    }
+}
+
+@Composable
+private fun DeletedPlaceholderRow(
+    placeholder: PunchListRow.DeletedPlaceholder,
+    selectionMode: Boolean,
+    onClick: () -> Unit,
+) {
+    val colors = LocalJobsiteColors.current
+    val shape = RoundedCornerShape(10.dp)
+    val bgColor = if (colors.isDark) {
+        colors.input.copy(alpha = 0.65f)
+    } else {
+        colors.card.copy(alpha = 0.65f)
+    }
+    val borderColor = colors.hairline.copy(alpha = if (colors.isDark) 0.9f else 1f)
+    val textColor = colors.muted.copy(alpha = 0.78f)
+    val dashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(12f, 8f), 0f) }
+
+    val labelText = remember(placeholder.startNumber, placeholder.endNumber) {
+        buildAnnotatedString {
+            withStyle(
+                SpanStyle(
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontWeight = FontWeight.Medium,
+                )
+            ) {
+                append(placeholder.numberPart)
+            }
+            append(" \u00B7 Deleted")
+        }
+    }
+
+    val interactionModifier = if (selectionMode) {
+        Modifier
+    } else {
+        Modifier.clickable(onClick = onClick)
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(bgColor)
+            .drawBehind {
+                val strokePx = 1.dp.toPx()
+                val half = strokePx / 2f
+                val cornerPx = 10.dp.toPx()
+                drawRoundRect(
+                    color = borderColor,
+                    topLeft = Offset(half, half),
+                    size = Size(size.width - strokePx, size.height - strokePx),
+                    cornerRadius = CornerRadius(cornerPx, cornerPx),
+                    style = Stroke(width = strokePx, pathEffect = dashEffect),
+                )
+            }
+            .then(interactionModifier)
+            .padding(horizontal = 12.dp, vertical = 9.dp)
+            .testTag("deleted_placeholder_${placeholder.startNumber}_${placeholder.endNumber}"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = labelText,
+            style = MaterialTheme.typography.bodySmall,
+            color = textColor,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        if (placeholder.hasRestorable && !selectionMode) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = colors.muted.copy(alpha = 0.55f),
+                modifier = Modifier.size(16.dp),
+            )
+        }
     }
 }
