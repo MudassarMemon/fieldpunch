@@ -210,6 +210,62 @@ class ExportServiceTest {
         result.file.delete()
     }
 
+    @Test
+    fun `ExportOptions defaults includeDeleted to false and filters deleted items accordingly`() = runTest {
+        val defaults = ExportOptions()
+        assertFalse("ExportOptions().includeDeleted must default to false", defaults.includeDeleted)
+
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val photoStorage = PhotoFileStorage(context)
+        val project = sampleProject()
+        val liveRow = sampleRows(project.id).first()
+        val deletedRow = PunchItemWithPhotos(
+            item = PunchItemEntity(
+                id = 12L,
+                projectId = project.id,
+                itemNumber = 2,
+                title = "Soft deleted ceiling patch",
+                location = "Hallway",
+                trade = "Drywall & Paint",
+                trades = listOf("Drywall & Paint"),
+                priority = PunchPriority.LOW,
+                status = PunchStatus.OPEN,
+                deletedAt = 1_700_000_000_000L,
+            ),
+            photos = emptyList(),
+            updates = emptyList(),
+        )
+        val rows = listOf(liveRow, deletedRow)
+
+        val defaultCsv = exportCsvReport(context, project, rows, ExportOptions())
+        assertEquals(1, defaultCsv.itemCount)
+        val defaultCsvText = defaultCsv.file.readText(Charsets.UTF_8)
+        assertTrue(defaultCsvText.contains("Fix lobby door closer"))
+        assertFalse(defaultCsvText.contains("Soft deleted ceiling patch"))
+        defaultCsv.file.delete()
+
+        val withDeletedCsv = exportCsvReport(context, project, rows, ExportOptions(includeDeleted = true))
+        assertEquals(2, withDeletedCsv.itemCount)
+        val withDeletedCsvText = withDeletedCsv.file.readText(Charsets.UTF_8)
+        assertTrue(withDeletedCsvText.contains("Soft deleted ceiling patch"))
+        withDeletedCsv.file.delete()
+
+        val defaultPdf = exportPdfReport(context, photoStorage, project, rows, AppSettings(), ExportOptions())
+        assertEquals(1, defaultPdf.itemCount)
+        defaultPdf.file.delete()
+
+        val withDeletedPdf = exportPdfReport(
+            context,
+            photoStorage,
+            project,
+            rows,
+            AppSettings(),
+            ExportOptions(includeDeleted = true),
+        )
+        assertEquals(2, withDeletedPdf.itemCount)
+        withDeletedPdf.file.delete()
+    }
+
     private fun sampleProject() = ProjectEntity(
         id = 7L,
         name = "Harbor Clinic TI",

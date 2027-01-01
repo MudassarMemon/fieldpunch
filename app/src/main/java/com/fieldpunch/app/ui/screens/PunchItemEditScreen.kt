@@ -105,6 +105,7 @@ fun PunchItemEditScreen(
     updates: List<PunchUpdateWithPhotos>,
     sessionPhotos: List<SessionPhoto>,
     projectLocations: List<String>,
+    isSaving: Boolean = false,
     userMessage: String? = null,
     onDismissUserMessage: () -> Unit = {},
     onBack: () -> Unit,
@@ -129,6 +130,19 @@ fun PunchItemEditScreen(
         dueDateIso: String?,
         notes: String,
     ) -> Unit,
+    onUpdateExistingWithNote: (
+        (
+            title: String,
+            location: String,
+            trades: List<String>,
+            subcontractors: List<String>,
+            priority: PunchPriority,
+            status: PunchStatus,
+            dueDateIso: String?,
+            notes: String,
+            pendingNote: String,
+        ) -> Unit
+    )? = null,
     onDeleteExisting: () -> Unit,
     onDiscardCreation: () -> Unit,
     onAddPhotos: () -> Unit,
@@ -210,6 +224,7 @@ fun PunchItemEditScreen(
     BackHandler(onBack = ::requestBack)
 
     fun performSave(asDraft: Boolean = false) {
+        if (isSaving) return
         if (!asDraft && title.trim().isEmpty()) {
             error = "Title is required (or save as Draft)."
             return
@@ -218,8 +233,13 @@ fun PunchItemEditScreen(
         if (creating) {
             onSaveNew(title, location, selectedTrades, selectedSubs, priority, status, due, notes, asDraft)
         } else {
-            if (updateNote.isNotBlank()) onAddUpdateNote(updateNote.trim())
-            onUpdateExisting(title, location, selectedTrades, selectedSubs, priority, status, due, notes)
+            val trimmedNote = updateNote.trim()
+            if (onUpdateExistingWithNote != null) {
+                onUpdateExistingWithNote(title, location, selectedTrades, selectedSubs, priority, status, due, notes, trimmedNote)
+            } else {
+                if (trimmedNote.isNotEmpty()) onAddUpdateNote(trimmedNote)
+                onUpdateExisting(title, location, selectedTrades, selectedSubs, priority, status, due, notes)
+            }
         }
     }
 
@@ -265,12 +285,16 @@ fun PunchItemEditScreen(
                         if (creating) {
                             JobsiteOutlinedButton(
                                 text = "Save as Draft",
+                                enabled = !isSaving,
                                 onClick = { performSave(asDraft = true) },
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("save_draft_button"),
                             )
                         }
                         JobsitePrimaryButton(
-                            text = if (creating) "Save Punch Item" else "Save Changes",
+                            text = if (isSaving) "Saving…" else if (creating) "Save Punch Item" else "Save Changes",
+                            enabled = !isSaving,
                             onClick = { performSave(asDraft = false) },
                             modifier = Modifier
                                 .weight(1f)
@@ -564,7 +588,7 @@ fun PunchItemEditScreen(
                         )
                         JobsitePrimaryButton(
                             text = "Post",
-                            enabled = updateNote.isNotBlank(),
+                            enabled = updateNote.isNotBlank() && !isSaving,
                             onClick = {
                                 onAddUpdateNote(updateNote.trim())
                                 onDraftChange(draft.copy(updateNote = ""))
@@ -803,7 +827,7 @@ fun PunchItemEditScreen(
             title = { Text("Delete punch item?", color = colors.onCanvas) },
             text = { Text("This item will move to Recently Deleted for 30 days.", color = colors.muted) },
             confirmButton = {
-                TextButton(onClick = { confirmDelete = false; onDeleteExisting() }) {
+                TextButton(enabled = !isSaving, onClick = { confirmDelete = false; onDeleteExisting() }) {
                     Text("Delete", color = colors.danger)
                 }
             },
@@ -828,6 +852,7 @@ fun PunchItemEditScreen(
             },
             confirmButton = {
                 TextButton(
+                    enabled = !isSaving,
                     onClick = {
                         confirmExit = false
                         performSave(asDraft = creating || status == PunchStatus.DRAFT)

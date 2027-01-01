@@ -531,3 +531,59 @@ fun EmptyStateHintText(text: String, modifier: Modifier = Modifier) {
         modifier = modifier,
     )
 }
+
+@Composable
+fun RecoveredPhotosBanner(
+    photoCount: Int,
+    projectName: String?,
+    onResume: () -> Unit,
+    onDiscard: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalJobsiteColors.current
+    val countLabel = if (photoCount == 1) "1 unsaved photo" else "$photoCount unsaved photos"
+    val subtitle = if (!projectName.isNullOrBlank()) {
+        "$countLabel recovered for $projectName."
+    } else {
+        "$countLabel recovered from an interrupted capture."
+    }
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = SafetyOrange.copy(alpha = if (colors.isDark) 0.16f else 0.10f),
+        border = BorderStroke(1.dp, SafetyOrange.copy(alpha = 0.55f)),
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = "Unsaved photos recovered",
+                style = MaterialTheme.typography.titleSmall,
+                color = colors.onCanvas,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.muted,
+            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                JobsitePrimaryButton(
+                    text = "Resume",
+                    onClick = onResume,
+                    modifier = Modifier.weight(1f),
+                )
+                JobsiteOutlinedButton(
+                    text = "Discard",
+                    onClick = onDiscard,
+                    danger = true,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+}

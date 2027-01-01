@@ -8,6 +8,9 @@ import com.fieldpunch.app.markup.renderAnnotatedBitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
+import java.io.File
+
+const val ORPHAN_PHOTO_MAX_AGE_MS = 24L * 60L * 60L * 1000L
 
 class FieldPunchRepository(
     private val context: Context,
@@ -39,6 +42,44 @@ class FieldPunchRepository(
             paths
         }
         pathsToDelete.forEach { photoStorage.deleteFileQuietly(it) }
+    }
+
+    /**
+     * Removes unreferenced files in fieldpunch_photos/ whose lastModified timestamp is older than
+     * [maxAgeMs] (default 24h) and whose path is not referenced by any DB photo, project cover,
+     * company logo, or active/recovered capture session photo.
+     */
+    suspend fun cleanupOrphanPhotos(
+        protectedPaths: Set<String> = emptySet(),
+        now: Long = System.currentTimeMillis(),
+        maxAgeMs: Long = ORPHAN_PHOTO_MAX_AGE_MS,
+    ): Int = withContext(Dispatchers.IO) {
+        val referenced = HashSet<String>()
+        fun addPath(path: String?) {
+            if (!path.isNullOrBlank()) {
+                referenced.add(File(path).absolutePath)
+            }
+        }
+        db.photoDao().getAll().forEach { photo ->
+            addPath(photo.displayPath)
+            addPath(photo.originalPath)
+        }
+        db.projectDao().getAll().forEach { project ->
+            addPath(project.coverPath)
+        }
+        addPath(settingsStore.getCurrent().logoPath)
+        protectedPaths.forEach { addPath(it) }
+
+        var deletedCount = 0
+        for (file in photoStorage.listPhotoFiles()) {
+            val ageMs = now - file.lastModified()
+            if (ageMs > maxAgeMs && file.absolutePath !in referenced) {
+                if (runCatching { file.delete() }.getOrDefault(false)) {
+                    deletedCount++
+                }
+            }
+        }
+        deletedCount
     }
 
     suspend fun updateSettings(

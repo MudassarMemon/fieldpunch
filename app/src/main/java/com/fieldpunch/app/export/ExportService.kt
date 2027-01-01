@@ -31,20 +31,63 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.UUID
 import kotlin.math.min
 import kotlin.math.roundToInt
+
+const val EXPORT_CACHE_MAX_AGE_MS = 24L * 60L * 60L * 1000L
 
 data class ExportOptions(
     val openOnly: Boolean = false,
     val includeDrafts: Boolean = false,
     val tradeFilter: String? = null,
-    val includeDeleted: Boolean = true,
+    val includeDeleted: Boolean = false,
     val showHistory: Boolean = true,
     val fileName: String? = null,
 )
+
+fun cleanupOldExportCache(
+    context: Context,
+    now: Long = System.currentTimeMillis(),
+    maxAgeMs: Long = EXPORT_CACHE_MAX_AGE_MS,
+): Int {
+    val dir = File(context.cacheDir, "exports")
+    if (!dir.exists() || !dir.isDirectory) return 0
+    var deleted = 0
+    dir.listFiles()?.forEach { file ->
+        if (file.isFile && (now - file.lastModified() > maxAgeMs)) {
+            if (runCatching { file.delete() }.getOrDefault(false)) {
+                deleted++
+            }
+        }
+    }
+    return deleted
+}
+
+private fun writeAtomically(targetFile: File, writer: (FileOutputStream) -> Unit) {
+    val parent = targetFile.parentFile ?: throw IOException("Missing parent directory for ${targetFile.name}")
+    if (!parent.exists()) parent.mkdirs()
+    val tempFile = File(parent, ".tmp_${UUID.randomUUID().toString().take(8)}_${targetFile.name}")
+    try {
+        FileOutputStream(tempFile).use { out ->
+            writer(out)
+            out.flush()
+        }
+        if (!tempFile.renameTo(targetFile)) {
+            if (targetFile.exists()) targetFile.delete()
+            if (!tempFile.renameTo(targetFile)) {
+                throw IOException("Failed to move export file into place")
+            }
+        }
+    } catch (e: Exception) {
+        runCatching { tempFile.delete() }
+        throw e
+    }
+}
 
 data class ExportResult(
     val file: File,
@@ -169,6 +212,7 @@ suspend fun exportCsvReport(
         )
         sb.append(cols.joinToString(",") { escapeCsvCell(it) }).append("\r\n")
     }
+    cleanupOldExportCache(context)
     val dir = File(context.cacheDir, "exports").apply { mkdirs() }
     val resolvedName = sanitizeExportFileName(
         requestedName = options.fileName,
@@ -176,7 +220,9 @@ suspend fun exportCsvReport(
         ext = "csv",
     )
     val file = File(dir, resolvedName)
-    file.writeText(sb.toString(), Charsets.UTF_8)
+    writeAtomically(file) { out ->
+        out.write(sb.toString().toByteArray(Charsets.UTF_8))
+    }
     ExportResult(file = file, mimeType = "text/csv", itemCount = filtered.size)
 }
 
@@ -494,6 +540,7 @@ suspend fun exportPdfReport(
     }
 
     doc.finishPage(currentPage)
+    cleanupOldExportCache(context)
     val dir = File(context.cacheDir, "exports").apply { mkdirs() }
     val resolvedName = sanitizeExportFileName(
         requestedName = options.fileName,
@@ -502,7 +549,9 @@ suspend fun exportPdfReport(
     )
     val file = File(dir, resolvedName)
     try {
-        FileOutputStream(file).use { out -> doc.writeTo(out) }
+        writeAtomically(file) { out ->
+            doc.writeTo(out)
+        }
     } finally {
         doc.close()
     }

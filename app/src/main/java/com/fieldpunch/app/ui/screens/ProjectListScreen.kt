@@ -32,10 +32,13 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -51,12 +54,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.fieldpunch.app.R
+import com.fieldpunch.app.data.CaptureSessionState
 import com.fieldpunch.app.data.ProjectWithCounts
 import com.fieldpunch.app.ui.components.EmptyStateHintText
 import com.fieldpunch.app.ui.components.FieldPunchLogo
 import com.fieldpunch.app.ui.components.JobsiteOutlinedButton
 import com.fieldpunch.app.ui.components.JobsitePrimaryButton
 import com.fieldpunch.app.ui.components.ProjectCoverThumb
+import com.fieldpunch.app.ui.components.RecoveredPhotosBanner
 import com.fieldpunch.app.ui.theme.JetBrainsMonoFontFamily
 import com.fieldpunch.app.ui.theme.LocalJobsiteColors
 import com.fieldpunch.app.ui.theme.SafetyOrange
@@ -68,21 +73,36 @@ fun ProjectListScreen(
     projects: List<ProjectWithCounts>,
     loaded: Boolean,
     seeding: Boolean,
+    recoveredSession: CaptureSessionState? = null,
+    recoveredProjectName: String? = null,
+    userMessage: String? = null,
+    onDismissUserMessage: () -> Unit = {},
+    onResumeRecovered: () -> Unit = {},
+    onDiscardRecovered: () -> Unit = {},
     onOpenProject: (Long) -> Unit,
     onCreateProject: () -> Unit,
     onOpenSettings: () -> Unit,
     onLoadSample: () -> Unit,
 ) {
     val colors = LocalJobsiteColors.current
+    val snackbarHostState = remember { SnackbarHostState() }
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     val listState = rememberLazyListState()
     val expandedFab by remember {
         derivedStateOf { listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset < 40 }
     }
 
+    LaunchedEffect(userMessage) {
+        if (!userMessage.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(userMessage)
+            onDismissUserMessage()
+        }
+    }
+
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         containerColor = colors.canvas,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             Column {
                 TopAppBar(
@@ -211,6 +231,17 @@ fun ProjectListScreen(
                         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 96.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
+                        if (recoveredSession != null && recoveredSession.photos.isNotEmpty()) {
+                            item(key = "recovered_photos_banner") {
+                                RecoveredPhotosBanner(
+                                    photoCount = recoveredSession.photos.size,
+                                    projectName = recoveredProjectName,
+                                    onResume = onResumeRecovered,
+                                    onDiscard = onDiscardRecovered,
+                                    modifier = Modifier.testTag("recovered_photos_banner"),
+                                )
+                            }
+                        }
                         item(key = "section_header") {
                             Text(
                                 text = "${projects.size} ${if (projects.size == 1) "JOBSITE" else "JOBSITES"}",

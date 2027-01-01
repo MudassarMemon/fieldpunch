@@ -11,16 +11,26 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
 import java.util.UUID
 import kotlin.math.max
 import kotlin.math.roundToInt
 
 class PhotoFileStorage(private val context: Context) {
 
+    val photosDirectory: File
+        get() = File(context.filesDir, PHOTOS_DIR_NAME)
+
     private val photosDir: File
-        get() = File(context.filesDir, "fieldpunch_photos").apply {
+        get() = photosDirectory.apply {
             if (!exists()) mkdirs()
         }
+
+    fun listPhotoFiles(): List<File> {
+        val dir = photosDirectory
+        if (!dir.exists() || !dir.isDirectory) return emptyList()
+        return dir.listFiles()?.filter { it.isFile }.orEmpty()
+    }
 
     suspend fun saveBitmap(
         bitmap: Bitmap,
@@ -29,11 +39,24 @@ class PhotoFileStorage(private val context: Context) {
         format: Bitmap.CompressFormat = Bitmap.CompressFormat.JPEG,
     ): String = withContext(Dispatchers.IO) {
         val ext = if (format == Bitmap.CompressFormat.PNG) "png" else "jpg"
-        val file = File(photosDir, "${prefix}_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(8)}.$ext")
-        FileOutputStream(file).use { out ->
-            bitmap.compress(format, quality, out)
+        val dir = photosDir
+        val targetFile = File(dir, "${prefix}_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(8)}.$ext")
+        val tempFile = File(dir, ".tmp_${UUID.randomUUID().toString().take(8)}.$ext")
+        try {
+            FileOutputStream(tempFile).use { out ->
+                val ok = bitmap.compress(format, quality, out)
+                if (!ok) throw IOException("Failed to compress bitmap")
+                out.flush()
+            }
+            if (!tempFile.renameTo(targetFile)) {
+                throw IOException("Failed to move temporary photo file into place")
+            }
+            targetFile.absolutePath
+        } catch (e: Exception) {
+            runCatching { tempFile.delete() }
+            runCatching { targetFile.delete() }
+            throw e
         }
-        file.absolutePath
     }
 
     suspend fun saveDrawableResource(
@@ -92,21 +115,31 @@ class PhotoFileStorage(private val context: Context) {
         }.getOrNull() ?: PhotoMetadata.EMPTY
     }
 
+    /**
+     * Streams gallery imports in two passes (bounds-only pass, then subsampled decode pass)
+     * without loading the full compressed file into heap memory.
+     */
     suspend fun importUri(uri: Uri, maxDim: Int = 1400, prefix: String = "photo"): String? =
         withContext(Dispatchers.IO) {
             runCatching {
-                val rawBytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                    ?: return@runCatching null
                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, bounds)
+                val openedBounds = context.contentResolver.openInputStream(uri)?.use { stream ->
+                    BitmapFactory.decodeStream(stream, null, bounds)
+                    true
+                } ?: false
+                if (!openedBounds || bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+                    return@runCatching null
+                }
+
                 var sampleSize = 1
                 val largest = max(bounds.outWidth, bounds.outHeight)
                 while (largest / sampleSize > maxDim * 2) {
                     sampleSize *= 2
                 }
                 val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
-                val decoded = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, decodeOpts)
-                    ?: return@runCatching null
+                val decoded = context.contentResolver.openInputStream(uri)?.use { stream ->
+                    BitmapFactory.decodeStream(stream, null, decodeOpts)
+                } ?: return@runCatching null
 
                 val oriented = applyExifOrientation(decoded, uri)
                 val scaled = scaleBitmapDown(oriented, maxDim)
@@ -123,6 +156,9 @@ class PhotoFileStorage(private val context: Context) {
             runCatching {
                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 BitmapFactory.decodeFile(file.absolutePath, bounds)
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+                    return@runCatching null
+                }
                 var sampleSize = 1
                 val largest = max(bounds.outWidth, bounds.outHeight)
                 while (largest / sampleSize > maxDim * 2) {
@@ -149,6 +185,7 @@ class PhotoFileStorage(private val context: Context) {
         if (!file.exists()) return null
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(path, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
         var sampleSize = 1
         val largest = max(bounds.outWidth, bounds.outHeight)
         while (largest / sampleSize > maxDim) {
@@ -161,7 +198,7 @@ class PhotoFileStorage(private val context: Context) {
         if (path.isNullOrBlank()) return
         runCatching {
             val file = File(path)
-            if (file.exists() && file.parentFile?.name == "fieldpunch_photos") {
+            if (file.exists() && file.parentFile?.name == PHOTOS_DIR_NAME) {
                 file.delete()
             }
         }
@@ -209,5 +246,9 @@ class PhotoFileStorage(private val context: Context) {
             else -> return bitmap
         }
         return Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
+    }
+
+    companion object {
+        const val PHOTOS_DIR_NAME = "fieldpunch_photos"
     }
 }

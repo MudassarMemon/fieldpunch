@@ -6,6 +6,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import com.fieldpunch.app.data.AppSettings
+import com.fieldpunch.app.data.CaptureSessionPersistence
 import com.fieldpunch.app.data.CaptureSessionState
 import com.fieldpunch.app.data.FieldPunchDatabase
 import com.fieldpunch.app.data.FieldPunchRepository
@@ -34,12 +35,16 @@ import com.fieldpunch.app.data.loadSampleJobsiteProject
 import com.fieldpunch.app.data.upgradeLegacySampleProjectsIfNeeded
 import com.fieldpunch.app.export.ExportOptions
 import com.fieldpunch.app.export.ExportResult
+import com.fieldpunch.app.export.cleanupOldExportCache
 import com.fieldpunch.app.export.exportCsvReport
 import com.fieldpunch.app.export.exportPdfReport
 import com.fieldpunch.app.markup.MarkupAnnotation
 import com.fieldpunch.app.markup.encodeMarkup
 import com.fieldpunch.app.markup.renderAnnotatedBitmap
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -48,10 +53,15 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
+
+const val SAVE_ERROR_MESSAGE = "Couldn't save changes. Please try again."
 
 sealed interface AppRoute {
     data object Projects : AppRoute
@@ -118,6 +128,46 @@ data class FieldPunchUiState(
                 updates = updatesWithPhotosForItem(item.id),
             )
         }
+}
+
+/**
+ * Coordinates guarded write operations with double-submit protection and unified error surfacing.
+ * Rethrows [CancellationException] while catching IO/SQLite errors so callers never crash.
+ */
+class SaveActionCoordinator(
+    private val onError: (String) -> Unit,
+) {
+    private val inFlight = AtomicBoolean(false)
+    private val _isSaving = MutableStateFlow(false)
+    val isSaving: StateFlow<Boolean> = _isSaving.asStateFlow()
+
+    fun launch(
+        scope: CoroutineScope,
+        guardDoubleSubmit: Boolean = true,
+        errorMessage: String = SAVE_ERROR_MESSAGE,
+        block: suspend () -> Unit,
+    ): Job? {
+        if (guardDoubleSubmit && !inFlight.compareAndSet(false, true)) {
+            return null
+        }
+        if (guardDoubleSubmit) {
+            _isSaving.value = true
+        }
+        return scope.launch {
+            try {
+                block()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                onError(errorMessage)
+            } finally {
+                if (guardDoubleSubmit) {
+                    _isSaving.value = false
+                    inFlight.set(false)
+                }
+            }
+        }
+    }
 }
 
 /**
@@ -210,6 +260,9 @@ class FieldPunchViewModel(
     val photoStorage = PhotoFileStorage(application)
     val repo = FieldPunchRepository(application, db, settingsStore, photoStorage)
     val draftStore = ItemFormDraftStore(savedStateHandle)
+    val sessionPersistence = CaptureSessionPersistence(application)
+
+    private val sessionPersistMutex = Mutex()
 
     val uiState: StateFlow<FieldPunchUiState> = combine(
         repo.projectsFlow,
@@ -238,6 +291,9 @@ class FieldPunchViewModel(
     private val _captureSession = MutableStateFlow<CaptureSessionState?>(null)
     val captureSession: StateFlow<CaptureSessionState?> = _captureSession.asStateFlow()
 
+    private val _recoveredSession = MutableStateFlow<CaptureSessionState?>(null)
+    val recoveredSession: StateFlow<CaptureSessionState?> = _recoveredSession.asStateFlow()
+
     private val _deletedNotice = MutableStateFlow<RecentlyDeletedNotice?>(null)
     val deletedNotice: StateFlow<RecentlyDeletedNotice?> = _deletedNotice.asStateFlow()
 
@@ -247,14 +303,157 @@ class FieldPunchViewModel(
     private val _seedingSample = MutableStateFlow(false)
     val seedingSample: StateFlow<Boolean> = _seedingSample.asStateFlow()
 
+    private val saveCoordinator = SaveActionCoordinator(onError = ::showUserMessage)
+    val isSaving: StateFlow<Boolean> = saveCoordinator.isSaving
+
     val newItemDrafts: StateFlow<Map<Long, PunchItemFormDraft>> = draftStore.newItemDrafts
     val editItemDrafts: StateFlow<Map<Long, PunchItemFormDraft>> = draftStore.editItemDrafts
 
     init {
         viewModelScope.launch {
-            repo.purgeExpiredDeleted()
-            upgradeLegacySampleProjectsIfNeeded(repo)
+            try {
+                repo.purgeExpiredDeleted()
+                upgradeLegacySampleProjectsIfNeeded(repo)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Non-fatal startup maintenance error
+            }
+
+            val recovered = try {
+                withContext(Dispatchers.IO) {
+                    val loaded = sessionPersistence.loadValid()
+                    if (loaded != null) {
+                        val projectExists = db.projectDao().getById(loaded.projectId) != null
+                        if (projectExists) {
+                            loaded
+                        } else {
+                            loaded.photos.forEach { sp ->
+                                photoStorage.deleteFileQuietly(sp.displayPath)
+                                photoStorage.deleteFileQuietly(sp.originalPath)
+                            }
+                            sessionPersistence.clear()
+                            null
+                        }
+                    } else null
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+            if (recovered != null && _captureSession.value == null) {
+                _recoveredSession.value = recovered
+            }
+
+            try {
+                val protectedPaths = buildSet {
+                    _captureSession.value?.photos?.forEach { sp ->
+                        add(sp.originalPath)
+                        add(sp.displayPath)
+                    }
+                    _recoveredSession.value?.photos?.forEach { sp ->
+                        add(sp.originalPath)
+                        add(sp.displayPath)
+                    }
+                }
+                repo.cleanupOrphanPhotos(protectedPaths = protectedPaths)
+                withContext(Dispatchers.IO) {
+                    cleanupOldExportCache(getApplication())
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Non-fatal startup cleanup error
+            }
         }
+    }
+
+    private fun launchWrite(
+        guardDoubleSubmit: Boolean = true,
+        errorMessage: String = SAVE_ERROR_MESSAGE,
+        block: suspend () -> Unit,
+    ) {
+        saveCoordinator.launch(
+            scope = viewModelScope,
+            guardDoubleSubmit = guardDoubleSubmit,
+            errorMessage = errorMessage,
+            block = block,
+        )
+    }
+
+    private fun persistSessionAsync(session: CaptureSessionState?) {
+        viewModelScope.launch(Dispatchers.IO) {
+            sessionPersistMutex.withLock {
+                runCatching { sessionPersistence.save(session) }
+            }
+        }
+    }
+
+    private fun setCaptureSession(next: CaptureSessionState?) {
+        _captureSession.value = next
+        persistSessionAsync(next)
+    }
+
+    private fun updateCaptureSession(transform: (CaptureSessionState?) -> CaptureSessionState?) {
+        var updated: CaptureSessionState? = null
+        _captureSession.update { current ->
+            val next = transform(current)
+            updated = next
+            next
+        }
+        persistSessionAsync(updated)
+    }
+
+    private fun deleteSessionPhotoFiles(photos: List<SessionPhoto>) {
+        if (photos.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            photos.forEach { sp ->
+                photoStorage.deleteFileQuietly(sp.displayPath)
+                if (sp.originalPath != sp.displayPath) {
+                    photoStorage.deleteFileQuietly(sp.originalPath)
+                }
+            }
+        }
+    }
+
+    fun resumeRecoveredSession() {
+        val recovered = _recoveredSession.value ?: return
+        _recoveredSession.value = null
+        setCaptureSession(recovered)
+        val projectId = recovered.projectId
+        when {
+            recovered.attachToItemId != null -> {
+                _backStack.value = listOf(
+                    AppRoute.Projects,
+                    AppRoute.ProjectDetail(projectId),
+                    AppRoute.ItemEdit(projectId, recovered.attachToItemId),
+                    AppRoute.Capture(projectId = projectId, attachToItemId = recovered.attachToItemId),
+                )
+            }
+            recovered.rewalkItemId != null -> {
+                _backStack.value = listOf(
+                    AppRoute.Projects,
+                    AppRoute.ProjectDetail(projectId),
+                    AppRoute.ItemEdit(projectId, recovered.rewalkItemId),
+                    AppRoute.Capture(projectId = projectId, rewalkItemId = recovered.rewalkItemId),
+                )
+            }
+            else -> {
+                _backStack.value = listOf(
+                    AppRoute.Projects,
+                    AppRoute.ProjectDetail(projectId),
+                    AppRoute.ItemNew(projectId = projectId),
+                )
+            }
+        }
+    }
+
+    fun discardRecoveredSession() {
+        val recovered = _recoveredSession.value ?: return
+        _recoveredSession.value = null
+        persistSessionAsync(null)
+        deleteSessionPhotoFiles(recovered.photos)
     }
 
     fun showUserMessage(message: String) {
@@ -298,23 +497,26 @@ class FieldPunchViewModel(
 
     fun startNewItemCapture(projectId: Long) {
         draftStore.clearNewItemDraft(projectId)
-        _captureSession.value = CaptureSessionState(projectId = projectId)
+        _recoveredSession.value = null
+        setCaptureSession(CaptureSessionState(projectId = projectId))
         push(AppRoute.Capture(projectId = projectId))
     }
 
     fun startAttachCapture(projectId: Long, itemId: Long) {
-        _captureSession.value = CaptureSessionState(projectId = projectId, attachToItemId = itemId)
+        _recoveredSession.value = null
+        setCaptureSession(CaptureSessionState(projectId = projectId, attachToItemId = itemId))
         push(AppRoute.Capture(projectId = projectId, attachToItemId = itemId))
     }
 
     fun startRewalkCapture(projectId: Long, itemId: Long) {
-        _captureSession.value = CaptureSessionState(projectId = projectId, rewalkItemId = itemId)
+        _recoveredSession.value = null
+        setCaptureSession(CaptureSessionState(projectId = projectId, rewalkItemId = itemId))
         push(AppRoute.Capture(projectId = projectId, rewalkItemId = itemId))
     }
 
     fun continueNewItemCapture(projectId: Long) {
         if (_captureSession.value == null) {
-            _captureSession.value = CaptureSessionState(projectId = projectId)
+            setCaptureSession(CaptureSessionState(projectId = projectId))
         }
         push(AppRoute.Capture(projectId = projectId))
     }
@@ -326,74 +528,91 @@ class FieldPunchViewModel(
     fun addSessionPhotosFromUris(uris: List<Uri>) {
         if (uris.isEmpty()) return
         viewModelScope.launch {
-            var failedCount = 0
-            for (uri in uris) {
-                val metadata = photoStorage.readExifMetadata(uri)
-                val savedPath = photoStorage.importUri(uri, maxDim = 1400, prefix = "photo")
-                if (savedPath == null) {
-                    failedCount++
-                } else {
-                    addSessionPhoto(
-                        SessionPhoto(
-                            id = "sp_${UUID.randomUUID().toString().take(8)}",
-                            originalPath = savedPath,
-                            displayPath = savedPath,
-                            tag = PhotoTag.ISSUE,
-                            caption = "",
-                            metadata = metadata,
-                            markupJson = "[]",
+            try {
+                var failedCount = 0
+                for (uri in uris) {
+                    val metadata = photoStorage.readExifMetadata(uri)
+                    val savedPath = photoStorage.importUri(uri, maxDim = 1400, prefix = "photo")
+                    if (savedPath == null) {
+                        failedCount++
+                    } else {
+                        addSessionPhoto(
+                            SessionPhoto(
+                                id = "sp_${UUID.randomUUID().toString().take(8)}",
+                                originalPath = savedPath,
+                                displayPath = savedPath,
+                                tag = PhotoTag.ISSUE,
+                                caption = "",
+                                metadata = metadata,
+                                markupJson = "[]",
+                            )
                         )
-                    )
+                    }
                 }
-            }
-            if (failedCount > 0) {
-                val total = uris.size
-                val msg = when {
-                    total == 1 -> "Couldn't save the photo. Please try again."
-                    failedCount == total -> "Couldn't import the selected photos ($failedCount failed). Please try again."
-                    else -> "Imported ${total - failedCount} of $total photos ($failedCount failed)."
+                if (failedCount > 0) {
+                    val total = uris.size
+                    val msg = when {
+                        total == 1 -> "Couldn't save the photo. Please try again."
+                        failedCount == total -> "Couldn't import the selected photos ($failedCount failed). Please try again."
+                        else -> "Imported ${total - failedCount} of $total photos ($failedCount failed)."
+                    }
+                    showUserMessage(msg)
                 }
-                showUserMessage(msg)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                showUserMessage("Couldn't import photos. Please try again.")
             }
         }
     }
 
     fun addSessionPhotoFromFile(file: File, metadata: PhotoMetadata) {
         viewModelScope.launch {
-            val savedPath = photoStorage.importFile(file, maxDim = 1400, prefix = "capture")
-            runCatching { file.delete() }
-            if (savedPath == null) {
-                showUserMessage("Couldn't save the photo. Please try again.")
-                return@launch
-            }
-            addSessionPhoto(
-                SessionPhoto(
-                    id = "sp_${UUID.randomUUID().toString().take(8)}",
-                    originalPath = savedPath,
-                    displayPath = savedPath,
-                    tag = PhotoTag.ISSUE,
-                    caption = "",
-                    metadata = metadata,
-                    markupJson = "[]",
+            try {
+                val savedPath = photoStorage.importFile(file, maxDim = 1400, prefix = "capture")
+                runCatching { file.delete() }
+                if (savedPath == null) {
+                    showUserMessage("Couldn't save the photo. Please try again.")
+                    return@launch
+                }
+                addSessionPhoto(
+                    SessionPhoto(
+                        id = "sp_${UUID.randomUUID().toString().take(8)}",
+                        originalPath = savedPath,
+                        displayPath = savedPath,
+                        tag = PhotoTag.ISSUE,
+                        caption = "",
+                        metadata = metadata,
+                        markupJson = "[]",
+                    )
                 )
-            )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                runCatching { file.delete() }
+                showUserMessage("Couldn't save the photo. Please try again.")
+            }
         }
     }
 
     fun addSessionPhoto(photo: SessionPhoto) {
-        _captureSession.update { session ->
+        updateCaptureSession { session ->
             session?.copy(photos = session.photos + photo)
         }
     }
 
     fun removeSessionPhoto(sessionPhotoId: String) {
-        _captureSession.update { session ->
+        val removed = _captureSession.value?.photos?.firstOrNull { it.id == sessionPhotoId }
+        updateCaptureSession { session ->
             session?.copy(photos = session.photos.filterNot { it.id == sessionPhotoId })
+        }
+        if (removed != null) {
+            deleteSessionPhotoFiles(listOf(removed))
         }
     }
 
     fun updateSessionPhotoMeta(sessionPhotoId: String, tag: PhotoTag, caption: String) {
-        _captureSession.update { session ->
+        updateCaptureSession { session ->
             session?.copy(
                 photos = session.photos.map {
                     if (it.id == sessionPhotoId) it.copy(tag = tag, caption = caption.trim()) else it
@@ -403,12 +622,13 @@ class FieldPunchViewModel(
     }
 
     fun applySessionPhotoMarkup(sessionPhotoId: String, annotations: List<MarkupAnnotation>, onDone: () -> Unit) {
-        viewModelScope.launch {
+        launchWrite(errorMessage = "Couldn't save photo markup. Please try again.") {
             val sp = _captureSession.value?.photos?.firstOrNull { it.id == sessionPhotoId }
             if (sp == null) {
                 showUserMessage("Couldn't save photo markup. Please try again.")
-                return@launch
+                return@launchWrite
             }
+            val oldDisplay = if (sp.displayPath != sp.originalPath) sp.displayPath else null
             val json = encodeMarkup(annotations)
             val displayPath = withContext(Dispatchers.IO) {
                 if (annotations.isEmpty()) {
@@ -429,14 +649,17 @@ class FieldPunchViewModel(
             }
             if (displayPath == null) {
                 showUserMessage("Couldn't save photo markup. Please try again.")
-                return@launch
+                return@launchWrite
             }
-            _captureSession.update { session ->
+            updateCaptureSession { session ->
                 session?.copy(
                     photos = session.photos.map {
                         if (it.id == sessionPhotoId) it.copy(displayPath = displayPath, markupJson = json) else it
                     }
                 )
+            }
+            if (oldDisplay != null && oldDisplay != displayPath) {
+                photoStorage.deleteFileQuietly(oldDisplay)
             }
             onDone()
         }
@@ -444,30 +667,32 @@ class FieldPunchViewModel(
 
     fun finishCapture(projectId: Long, attachToItemId: Long?, rewalkItemId: Long?) {
         val photos = _captureSession.value?.photos.orEmpty()
-        viewModelScope.launch {
-            when {
-                attachToItemId != null -> {
+        when {
+            attachToItemId != null -> {
+                launchWrite {
                     if (photos.isNotEmpty()) {
                         repo.attachSessionPhotosToItem(projectId, attachToItemId, photos)
                     }
-                    _captureSession.value = null
+                    setCaptureSession(null)
                     pop()
                 }
-                rewalkItemId != null -> {
+            }
+            rewalkItemId != null -> {
+                launchWrite {
                     if (photos.isNotEmpty()) {
                         repo.addManualUpdate(rewalkItemId, "", photos, isRewalk = true)
                     }
-                    _captureSession.value = null
+                    setCaptureSession(null)
                     pop()
                 }
-                else -> {
-                    val stack = _backStack.value
-                    val previousRoute = stack.getOrNull(stack.size - 2)
-                    if (previousRoute == AppRoute.ItemNew(projectId)) {
-                        pop()
-                    } else {
-                        push(AppRoute.ItemNew(projectId = projectId))
-                    }
+            }
+            else -> {
+                val stack = _backStack.value
+                val previousRoute = stack.getOrNull(stack.size - 2)
+                if (previousRoute == AppRoute.ItemNew(projectId)) {
+                    pop()
+                } else {
+                    push(AppRoute.ItemNew(projectId = projectId))
                 }
             }
         }
@@ -475,20 +700,20 @@ class FieldPunchViewModel(
 
     fun saveCaptureAsDraftAndExit(projectId: Long, attachToItemId: Long?, rewalkItemId: Long?) {
         val photos = _captureSession.value?.photos.orEmpty()
-        viewModelScope.launch {
+        launchWrite {
             when {
                 attachToItemId != null -> {
                     if (photos.isNotEmpty()) {
                         repo.attachSessionPhotosToItem(projectId, attachToItemId, photos)
                     }
-                    _captureSession.value = null
+                    setCaptureSession(null)
                     pop()
                 }
                 rewalkItemId != null -> {
                     if (photos.isNotEmpty()) {
                         repo.addManualUpdate(rewalkItemId, "", photos, isRewalk = true)
                     }
-                    _captureSession.value = null
+                    setCaptureSession(null)
                     pop()
                 }
                 else -> {
@@ -506,7 +731,7 @@ class FieldPunchViewModel(
                         sessionPhotos = photos,
                     )
                     draftStore.clearNewItemDraft(projectId)
-                    _captureSession.value = null
+                    setCaptureSession(null)
                     popToProject(projectId)
                 }
             }
@@ -514,7 +739,9 @@ class FieldPunchViewModel(
     }
 
     fun discardCaptureAndExit(projectId: Long, attachToItemId: Long?, rewalkItemId: Long?) {
-        _captureSession.value = null
+        val photosToDelete = _captureSession.value?.photos.orEmpty()
+        setCaptureSession(null)
+        deleteSessionPhotoFiles(photosToDelete)
         if (attachToItemId != null || rewalkItemId != null) {
             pop()
         } else {
@@ -524,8 +751,10 @@ class FieldPunchViewModel(
     }
 
     fun discardItemCreation(projectId: Long) {
+        val photosToDelete = _captureSession.value?.photos.orEmpty()
         draftStore.clearNewItemDraft(projectId)
-        _captureSession.value = null
+        setCaptureSession(null)
+        deleteSessionPhotoFiles(photosToDelete)
         popToProject(projectId)
     }
 
@@ -540,6 +769,10 @@ class FieldPunchViewModel(
             try {
                 val projectId = loadSampleJobsiteProject(repo)
                 push(AppRoute.ProjectDetail(projectId))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                showUserMessage("Couldn't load sample project. Please try again.")
             } finally {
                 _seedingSample.value = false
             }
@@ -556,7 +789,7 @@ class FieldPunchViewModel(
         trades: List<String>,
         subcontractors: List<String>,
     ) {
-        viewModelScope.launch {
+        launchWrite {
             val id = repo.createProject(
                 name = name,
                 siteAddress = siteAddress,
@@ -572,14 +805,17 @@ class FieldPunchViewModel(
     }
 
     fun updateProject(project: ProjectEntity) {
-        viewModelScope.launch {
+        launchWrite {
             repo.updateProject(project)
             pop()
         }
     }
 
     fun deleteProject(projectId: Long) {
-        viewModelScope.launch {
+        launchWrite {
+            if (_recoveredSession.value?.projectId == projectId) {
+                discardRecoveredSession()
+            }
             repo.deleteProject(projectId)
             popToProjects()
         }
@@ -597,7 +833,7 @@ class FieldPunchViewModel(
         notes: String,
         asDraft: Boolean,
     ) {
-        viewModelScope.launch {
+        launchWrite {
             repo.createItem(
                 projectId = projectId,
                 title = title,
@@ -611,7 +847,7 @@ class FieldPunchViewModel(
                 sessionPhotos = _captureSession.value?.photos.orEmpty(),
             )
             draftStore.clearNewItemDraft(projectId)
-            _captureSession.value = null
+            setCaptureSession(null)
             popToProject(projectId)
         }
     }
@@ -627,8 +863,12 @@ class FieldPunchViewModel(
         status: PunchStatus,
         dueDateIso: String?,
         notes: String,
+        pendingUpdateNote: String = "",
     ) {
-        viewModelScope.launch {
+        launchWrite {
+            if (pendingUpdateNote.isNotBlank()) {
+                repo.addManualUpdate(itemId, pendingUpdateNote.trim(), emptyList(), isRewalk = false)
+            }
             repo.updateItem(
                 itemId = itemId,
                 title = title,
@@ -646,7 +886,7 @@ class FieldPunchViewModel(
     }
 
     fun softDeleteItems(projectId: Long, itemIds: List<Long>, exitToProject: Boolean = false) {
-        viewModelScope.launch {
+        launchWrite {
             val deleted = repo.softDeleteItems(itemIds)
             itemIds.forEach { draftStore.clearEditItemDraft(it) }
             if (deleted.isNotEmpty()) {
@@ -661,57 +901,57 @@ class FieldPunchViewModel(
     }
 
     fun restoreItems(itemIds: List<Long>) {
-        viewModelScope.launch {
+        launchWrite {
             repo.restoreItems(itemIds)
             _deletedNotice.value = null
         }
     }
 
     fun permanentlyDeleteItem(itemId: Long) {
-        viewModelScope.launch { repo.permanentlyDeleteItem(itemId) }
+        launchWrite { repo.permanentlyDeleteItem(itemId) }
     }
 
     fun emptyRecentlyDeleted(projectId: Long) {
-        viewModelScope.launch { repo.emptyRecentlyDeleted(projectId) }
+        launchWrite { repo.emptyRecentlyDeleted(projectId) }
     }
 
     fun cycleStatus(itemId: Long) {
-        viewModelScope.launch { repo.cycleItemStatus(itemId) }
+        launchWrite(guardDoubleSubmit = false) { repo.cycleItemStatus(itemId) }
     }
 
     fun toggleSubcontractor(itemId: Long, subName: String, completed: Boolean) {
-        viewModelScope.launch { repo.setSubcontractorCompleted(itemId, subName, completed) }
+        launchWrite(guardDoubleSubmit = false) { repo.setSubcontractorCompleted(itemId, subName, completed) }
     }
 
     fun addManualNote(itemId: Long, body: String) {
         if (body.isBlank()) return
-        viewModelScope.launch { repo.addManualUpdate(itemId, body, emptyList(), isRewalk = false) }
+        launchWrite { repo.addManualUpdate(itemId, body, emptyList(), isRewalk = false) }
     }
 
     fun addProjectTrade(projectId: Long, name: String, onAdded: (String) -> Unit) {
-        viewModelScope.launch {
+        launchWrite(guardDoubleSubmit = false) {
             val cleaned = repo.addProjectTrade(projectId, name)
             if (cleaned.isNotEmpty()) onAdded(cleaned)
         }
     }
 
     fun addProjectSubcontractor(projectId: Long, name: String, onAdded: (String) -> Unit) {
-        viewModelScope.launch {
+        launchWrite(guardDoubleSubmit = false) {
             val cleaned = repo.addProjectSubcontractor(projectId, name)
             if (cleaned.isNotEmpty()) onAdded(cleaned)
         }
     }
 
     fun updatePhotoMeta(photoId: Long, tag: PhotoTag, caption: String) {
-        viewModelScope.launch { repo.updatePhotoMeta(photoId, tag, caption) }
+        launchWrite(guardDoubleSubmit = false) { repo.updatePhotoMeta(photoId, tag, caption) }
     }
 
     fun deletePhoto(photoId: Long) {
-        viewModelScope.launch { repo.deletePhoto(photoId) }
+        launchWrite(guardDoubleSubmit = false) { repo.deletePhoto(photoId) }
     }
 
     fun savePhotoMarkup(photoId: Long, annotations: List<MarkupAnnotation>, onDone: () -> Unit) {
-        viewModelScope.launch {
+        launchWrite(errorMessage = "Couldn't save photo markup. Please try again.") {
             val ok = repo.applyPhotoMarkup(photoId, annotations)
             if (ok) {
                 onDone()
@@ -731,7 +971,7 @@ class FieldPunchViewModel(
         dueDateIso: String? = null,
         updateDueDate: Boolean = false,
     ) {
-        viewModelScope.launch {
+        launchWrite {
             repo.bulkUpdateItems(
                 itemIds = itemIds,
                 location = location,
@@ -751,7 +991,7 @@ class FieldPunchViewModel(
         logoPath: String? = null,
         theme: ThemeMode? = null,
     ) {
-        viewModelScope.launch {
+        launchWrite {
             repo.updateSettings(companyName, inspectorName, logoPath, theme)
         }
     }
@@ -771,24 +1011,38 @@ class FieldPunchViewModel(
     suspend fun generatePdf(projectId: Long, options: ExportOptions): ExportResult? {
         val state = uiState.value
         val project = state.projectById(projectId) ?: return null
-        return exportPdfReport(
-            context = getApplication(),
-            photoStorage = photoStorage,
-            project = project,
-            rows = state.exportRowsForProject(projectId),
-            settings = state.settings,
-            options = options,
-        )
+        return try {
+            exportPdfReport(
+                context = getApplication(),
+                photoStorage = photoStorage,
+                project = project,
+                rows = state.exportRowsForProject(projectId),
+                settings = state.settings,
+                options = options,
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            showUserMessage("Couldn't generate PDF file. Please try again.")
+            null
+        }
     }
 
     suspend fun generateCsv(projectId: Long, options: ExportOptions): ExportResult? {
         val state = uiState.value
         val project = state.projectById(projectId) ?: return null
-        return exportCsvReport(
-            context = getApplication(),
-            project = project,
-            rows = state.exportRowsForProject(projectId),
-            options = options,
-        )
+        return try {
+            exportCsvReport(
+                context = getApplication(),
+                project = project,
+                rows = state.exportRowsForProject(projectId),
+                options = options,
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            showUserMessage("Couldn't generate CSV file. Please try again.")
+            null
+        }
     }
 }

@@ -126,6 +126,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.fieldpunch.app.R
+import com.fieldpunch.app.data.CaptureSessionState
 import com.fieldpunch.app.data.PhotoEntity
 import com.fieldpunch.app.data.ProjectEntity
 import com.fieldpunch.app.data.PunchGroupBy
@@ -157,6 +158,7 @@ import com.fieldpunch.app.ui.components.JobsiteOutlinedButton
 import com.fieldpunch.app.ui.components.JobsitePrimaryButton
 import com.fieldpunch.app.ui.components.JobsiteTopBar
 import com.fieldpunch.app.ui.components.PriorityPill
+import com.fieldpunch.app.ui.components.RecoveredPhotosBanner
 import com.fieldpunch.app.ui.components.StatusPill
 import com.fieldpunch.app.ui.theme.JetBrainsMonoFontFamily
 import com.fieldpunch.app.ui.theme.LocalJobsiteColors
@@ -176,6 +178,12 @@ fun ProjectDetailScreen(
     items: List<PunchItemEntity>,
     photos: List<PhotoEntity>,
     deletedNotice: RecentlyDeletedNotice?,
+    isSaving: Boolean = false,
+    userMessage: String? = null,
+    onDismissUserMessage: () -> Unit = {},
+    recoveredSession: CaptureSessionState? = null,
+    onResumeRecovered: () -> Unit = {},
+    onDiscardRecovered: () -> Unit = {},
     onBack: () -> Unit,
     onEditProject: () -> Unit,
     onNewItem: () -> Unit,
@@ -222,7 +230,7 @@ fun ProjectDetailScreen(
     var exportOpenOnly by remember { mutableStateOf(false) }
     var exportIncludeDrafts by remember { mutableStateOf(false) }
     var exportTrade by remember { mutableStateOf<String?>(null) }
-    var exportShowDeleted by remember { mutableStateOf(true) }
+    var exportShowDeleted by remember { mutableStateOf(false) }
     var exportShowHistory by remember { mutableStateOf(true) }
     var exporting by remember { mutableStateOf(false) }
     var exportReady by remember { mutableStateOf<ExportResult?>(null) }
@@ -259,6 +267,14 @@ fun ProjectDetailScreen(
     var locationDraft by remember { mutableStateOf("") }
     var tradesDraft by remember { mutableStateOf<Set<String>>(setOf("General")) }
     var subsDraft by remember { mutableStateOf<Set<String>>(emptySet()) }
+
+    // Show general error / status messages
+    LaunchedEffect(userMessage) {
+        if (!userMessage.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(userMessage)
+            onDismissUserMessage()
+        }
+    }
 
     // Show native M3 Snackbar when items are moved to Recently Deleted
     LaunchedEffect(deletedNotice) {
@@ -529,6 +545,18 @@ fun ProjectDetailScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 // Summary Progress Card
+                if (recoveredSession != null && recoveredSession.projectId == project.id && recoveredSession.photos.isNotEmpty()) {
+                    item(key = "recovered_photos_banner") {
+                        RecoveredPhotosBanner(
+                            photoCount = recoveredSession.photos.size,
+                            projectName = null,
+                            onResume = onResumeRecovered,
+                            onDiscard = onDiscardRecovered,
+                            modifier = Modifier.testTag("recovered_photos_banner"),
+                        )
+                    }
+                }
+
                 item(key = "summary_card") {
                     val pct = (counts.completionFraction * 100f).roundToInt()
                     ElevatedCard(
@@ -1188,7 +1216,7 @@ fun ProjectDetailScreen(
                         ) {
                             JobsiteOutlinedButton(
                                 text = if (exporting) "Working…" else "Export CSV",
-                                enabled = !exporting,
+                                enabled = !exporting && !isSaving,
                                 onClick = {
                                     scope.launch {
                                         exporting = true
@@ -1220,7 +1248,7 @@ fun ProjectDetailScreen(
                             )
                             JobsitePrimaryButton(
                                 text = if (exporting) "Working…" else "Export PDF",
-                                enabled = !exporting,
+                                enabled = !exporting && !isSaving,
                                 onClick = {
                                     scope.launch {
                                         exporting = true
@@ -1271,6 +1299,7 @@ fun ProjectDetailScreen(
                     PunchStatus.entries.forEach { st ->
                         JobsiteOutlinedButton(
                             text = st.label,
+                            enabled = !isSaving,
                             onClick = {
                                 onBulkUpdate(selectedIds.toList(), null, null, st, null, null, null, false)
                                 bulkDialog = null
@@ -1294,6 +1323,7 @@ fun ProjectDetailScreen(
                     PunchPriority.entries.forEach { pr ->
                         JobsiteOutlinedButton(
                             text = pr.label,
+                            enabled = !isSaving,
                             onClick = {
                                 onBulkUpdate(selectedIds.toList(), null, pr, null, null, null, null, false)
                                 bulkDialog = null
@@ -1335,6 +1365,7 @@ fun ProjectDetailScreen(
             },
             confirmButton = {
                 TextButton(
+                    enabled = !isSaving,
                     onClick = {
                         onBulkUpdate(selectedIds.toList(), locationDraft.trim(), null, null, null, null, null, false)
                         bulkDialog = null
@@ -1365,6 +1396,7 @@ fun ProjectDetailScreen(
             },
             confirmButton = {
                 TextButton(
+                    enabled = !isSaving,
                     onClick = {
                         onBulkUpdate(
                             selectedIds.toList(), null, null, null,
@@ -1408,6 +1440,7 @@ fun ProjectDetailScreen(
             },
             confirmButton = {
                 TextButton(
+                    enabled = !isSaving,
                     onClick = {
                         onBulkUpdate(selectedIds.toList(), null, null, null, null, subsDraft.toList(), null, false)
                         bulkDialog = null
@@ -1446,6 +1479,7 @@ fun ProjectDetailScreen(
             },
             confirmButton = {
                 TextButton(
+                    enabled = !isSaving,
                     onClick = {
                         val ids = selectedIds.toList()
                         bulkDialog = null

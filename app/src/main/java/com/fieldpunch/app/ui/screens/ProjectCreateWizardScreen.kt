@@ -78,6 +78,7 @@ private val WIZARD_STEPS = listOf(
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun ProjectCreateWizardScreen(
+    isSaving: Boolean = false,
     userMessage: String? = null,
     onDismissUserMessage: () -> Unit = {},
     onBack: () -> Unit,
@@ -177,8 +178,8 @@ fun ProjectCreateWizardScreen(
                         }
                         if (step == WIZARD_STEPS.size) {
                             JobsitePrimaryButton(
-                                text = "Save Project",
-                                enabled = name.trim().isNotEmpty(),
+                                text = if (isSaving) "Saving…" else "Save Project",
+                                enabled = name.trim().isNotEmpty() && !isSaving,
                                 onClick = {
                                     if (name.trim().isEmpty()) {
                                         error = "Project name is required"

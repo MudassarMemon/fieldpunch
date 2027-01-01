@@ -142,6 +142,9 @@ interface PhotoDao {
     @Query("SELECT * FROM photos ORDER BY sortOrder ASC, id ASC")
     fun observeAll(): Flow<List<PhotoEntity>>
 
+    @Query("SELECT * FROM photos")
+    suspend fun getAll(): List<PhotoEntity>
+
     @Query("SELECT * FROM photos WHERE id = :id LIMIT 1")
     suspend fun getById(id: Long): PhotoEntity?
 

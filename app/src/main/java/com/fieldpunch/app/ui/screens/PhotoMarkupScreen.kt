@@ -64,6 +64,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -130,11 +132,22 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
+private val MarkupAnnotationsSaver = Saver<List<MarkupAnnotation>, String>(
+    save = { encodeMarkup(it) },
+    restore = { decodeMarkup(it) },
+)
+
+private val MarkupHistoryStackSaver = Saver<List<List<MarkupAnnotation>>, ArrayList<String>>(
+    save = { stack -> ArrayList(stack.map { encodeMarkup(it) }) },
+    restore = { saved -> saved.map { decodeMarkup(it) } },
+)
+
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun PhotoMarkupScreen(
     originalPath: String,
     initialMarkupJson: String,
+    isSaving: Boolean = false,
     userMessage: String? = null,
     onDismissUserMessage: () -> Unit = {},
     onBack: () -> Unit,
@@ -152,28 +165,73 @@ fun PhotoMarkupScreen(
     }
 
     val initialList = remember(initialMarkupJson) { decodeMarkup(initialMarkupJson) }
-    var annotations by remember(initialMarkupJson) { mutableStateOf(initialList) }
+    var annotations by rememberSaveable(
+        originalPath,
+        initialMarkupJson,
+        stateSaver = MarkupAnnotationsSaver,
+    ) {
+        mutableStateOf(initialList)
+    }
     var previewAnn by remember { mutableStateOf<MarkupAnnotation?>(null) }
-    var undoStack by remember { mutableStateOf<List<List<MarkupAnnotation>>>(emptyList()) }
-    var redoStack by remember { mutableStateOf<List<List<MarkupAnnotation>>>(emptyList()) }
+    var undoStack by rememberSaveable(
+        originalPath,
+        initialMarkupJson,
+        stateSaver = MarkupHistoryStackSaver,
+    ) {
+        mutableStateOf(emptyList())
+    }
+    var redoStack by rememberSaveable(
+        originalPath,
+        initialMarkupJson,
+        stateSaver = MarkupHistoryStackSaver,
+    ) {
+        mutableStateOf(emptyList())
+    }
 
-    var tool by remember { mutableStateOf(MarkupTool.DRAW) }
-    var shape by remember { mutableStateOf(MarkupShape.CIRCLE) }
-    var colorHex by remember { mutableStateOf("#E53935") }
-    var strokeWidth by remember { mutableFloatStateOf(DEFAULT_STROKE_WIDTH) }
-    var eraserRadius by remember { mutableFloatStateOf(DEFAULT_ERASER_RADIUS) }
+    var tool by rememberSaveable(
+        originalPath,
+        stateSaver = Saver(
+            save = { it.name },
+            restore = { runCatching { MarkupTool.valueOf(it) }.getOrDefault(MarkupTool.DRAW) },
+        ),
+    ) {
+        mutableStateOf(MarkupTool.DRAW)
+    }
 
-    var textFont by remember { mutableStateOf(MarkupFontFamily.SANS) }
-    var textBgHex by remember { mutableStateOf("#CC111317") }
-    var textBold by remember { mutableStateOf(false) }
-    var textItalic by remember { mutableStateOf(false) }
-    var textUnderline by remember { mutableStateOf(false) }
-    var textScale by remember { mutableFloatStateOf(1f) }
+    var shape by rememberSaveable(
+        originalPath,
+        stateSaver = Saver(
+            save = { it.name },
+            restore = { runCatching { MarkupShape.valueOf(it) }.getOrDefault(MarkupShape.CIRCLE) },
+        ),
+    ) {
+        mutableStateOf(MarkupShape.CIRCLE)
+    }
 
-    var selectedId by remember { mutableStateOf<String?>(null) }
+    var colorHex by rememberSaveable(originalPath) { mutableStateOf("#E53935") }
+    var strokeWidth by rememberSaveable(originalPath) { mutableFloatStateOf(DEFAULT_STROKE_WIDTH) }
+    var eraserRadius by rememberSaveable(originalPath) { mutableFloatStateOf(DEFAULT_ERASER_RADIUS) }
+
+    var textFont by rememberSaveable(
+        originalPath,
+        stateSaver = Saver(
+            save = { it.name },
+            restore = { runCatching { MarkupFontFamily.valueOf(it) }.getOrDefault(MarkupFontFamily.SANS) },
+        ),
+    ) {
+        mutableStateOf(MarkupFontFamily.SANS)
+    }
+
+    var textBgHex by rememberSaveable(originalPath) { mutableStateOf("#CC111317") }
+    var textBold by rememberSaveable(originalPath) { mutableStateOf(false) }
+    var textItalic by rememberSaveable(originalPath) { mutableStateOf(false) }
+    var textUnderline by rememberSaveable(originalPath) { mutableStateOf(false) }
+    var textScale by rememberSaveable(originalPath) { mutableFloatStateOf(1f) }
+
+    var selectedId by rememberSaveable(originalPath) { mutableStateOf<String?>(null) }
     var pendingTextPoint by remember { mutableStateOf<MarkupPoint?>(null) }
-    var editingTextId by remember { mutableStateOf<String?>(null) }
-    var textDraft by remember { mutableStateOf("") }
+    var editingTextId by rememberSaveable(originalPath) { mutableStateOf<String?>(null) }
+    var textDraft by rememberSaveable(originalPath) { mutableStateOf("") }
 
     var zoom by remember { mutableFloatStateOf(1f) }
     var pan by remember { mutableStateOf(Offset.Zero) }
@@ -269,6 +327,7 @@ fun PhotoMarkupScreen(
                     }
                     IconButton(
                         onClick = { onSave(annotations) },
+                        enabled = !isSaving,
                         modifier = Modifier.testTag("markup_save_button"),
                     ) {
                         Icon(Icons.Default.Check, contentDescription = stringResource(R.string.action_save), tint = SafetyOrange)
@@ -913,7 +972,7 @@ fun PhotoMarkupScreen(
             title = { Text("Discard markup changes?", color = colors.onCanvas) },
             text = { Text("Your unsaved annotations will be lost.", color = colors.muted) },
             confirmButton = {
-                TextButton(onClick = { confirmDiscard = false; onSave(annotations) }) {
+                TextButton(enabled = !isSaving, onClick = { confirmDiscard = false; onSave(annotations) }) {
                     Text("Save", color = SafetyOrange, fontWeight = FontWeight.Bold)
                 }
             },

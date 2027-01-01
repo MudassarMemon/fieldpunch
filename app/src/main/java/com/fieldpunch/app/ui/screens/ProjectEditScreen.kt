@@ -59,6 +59,7 @@ import kotlinx.coroutines.launch
 fun ProjectEditScreen(
     project: ProjectEntity,
     deletedCount: Int,
+    isSaving: Boolean = false,
     userMessage: String? = null,
     onDismissUserMessage: () -> Unit = {},
     onBack: () -> Unit,
@@ -241,7 +242,8 @@ fun ProjectEditScreen(
 
             Spacer(Modifier.height(8.dp))
             JobsitePrimaryButton(
-                text = stringResource(R.string.action_save_project),
+                text = if (isSaving) "Saving…" else stringResource(R.string.action_save_project),
+                enabled = !isSaving,
                 onClick = {
                     if (name.trim().isEmpty()) {
                         error = "Project name is required"
@@ -273,6 +275,7 @@ fun ProjectEditScreen(
             )
             JobsiteOutlinedButton(
                 text = stringResource(R.string.action_delete_project),
+                enabled = !isSaving,
                 onClick = { confirmDelete = true },
                 danger = true,
                 modifier = Modifier
@@ -296,6 +299,7 @@ fun ProjectEditScreen(
             },
             confirmButton = {
                 TextButton(
+                    enabled = !isSaving,
                     onClick = {
                         confirmDelete = false
                         onDelete()

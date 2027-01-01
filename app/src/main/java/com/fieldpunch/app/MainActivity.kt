@@ -74,9 +74,11 @@ private fun FieldPunchApp(vm: FieldPunchViewModel) {
     val state by vm.uiState.collectAsStateWithLifecycle()
     val backStack by vm.backStack.collectAsStateWithLifecycle()
     val captureSession by vm.captureSession.collectAsStateWithLifecycle()
+    val recoveredSession by vm.recoveredSession.collectAsStateWithLifecycle()
     val deletedNotice by vm.deletedNotice.collectAsStateWithLifecycle()
     val userMessage by vm.userMessage.collectAsStateWithLifecycle()
     val seedingSample by vm.seedingSample.collectAsStateWithLifecycle()
+    val isSaving by vm.isSaving.collectAsStateWithLifecycle()
     val newItemDrafts by vm.newItemDrafts.collectAsStateWithLifecycle()
     val editItemDrafts by vm.editItemDrafts.collectAsStateWithLifecycle()
 
@@ -100,10 +102,17 @@ private fun FieldPunchApp(vm: FieldPunchViewModel) {
     ) { route ->
         when (route) {
             AppRoute.Projects -> {
+                val recoveredProjectName = recoveredSession?.let { state.projectById(it.projectId)?.name }
                 ProjectListScreen(
                     projects = state.projectsWithCounts,
                     loaded = state.loaded,
                     seeding = seedingSample,
+                    recoveredSession = recoveredSession?.takeIf { state.projectById(it.projectId) != null },
+                    recoveredProjectName = recoveredProjectName,
+                    userMessage = userMessage,
+                    onDismissUserMessage = vm::clearUserMessage,
+                    onResumeRecovered = vm::resumeRecoveredSession,
+                    onDiscardRecovered = vm::discardRecoveredSession,
                     onOpenProject = { vm.push(AppRoute.ProjectDetail(it)) },
                     onCreateProject = { vm.push(AppRoute.ProjectNew) },
                     onOpenSettings = { vm.push(AppRoute.Settings) },
@@ -114,6 +123,7 @@ private fun FieldPunchApp(vm: FieldPunchViewModel) {
             AppRoute.Settings -> {
                 SettingsScreen(
                     settings = state.settings,
+                    isSaving = isSaving,
                     userMessage = userMessage,
                     onDismissUserMessage = vm::clearUserMessage,
                     onBack = vm::pop,
@@ -124,6 +134,7 @@ private fun FieldPunchApp(vm: FieldPunchViewModel) {
 
             AppRoute.ProjectNew -> {
                 ProjectCreateWizardScreen(
+                    isSaving = isSaving,
                     userMessage = userMessage,
                     onDismissUserMessage = vm::clearUserMessage,
                     onBack = vm::pop,
@@ -143,6 +154,12 @@ private fun FieldPunchApp(vm: FieldPunchViewModel) {
                     items = state.itemsForProject(project.id),
                     photos = state.photosForProject(project.id),
                     deletedNotice = deletedNotice,
+                    isSaving = isSaving,
+                    userMessage = userMessage,
+                    onDismissUserMessage = vm::clearUserMessage,
+                    recoveredSession = recoveredSession?.takeIf { it.projectId == project.id },
+                    onResumeRecovered = vm::resumeRecoveredSession,
+                    onDiscardRecovered = vm::discardRecoveredSession,
                     onBack = vm::pop,
                     onEditProject = { vm.push(AppRoute.ProjectEdit(project.id)) },
                     onNewItem = { vm.startNewItemCapture(project.id) },
@@ -168,6 +185,7 @@ private fun FieldPunchApp(vm: FieldPunchViewModel) {
                 ProjectEditScreen(
                     project = project,
                     deletedCount = deletedCount,
+                    isSaving = isSaving,
                     userMessage = userMessage,
                     onDismissUserMessage = vm::clearUserMessage,
                     onBack = vm::pop,
@@ -196,6 +214,7 @@ private fun FieldPunchApp(vm: FieldPunchViewModel) {
                     sessionPhotos = captureSession?.photos.orEmpty(),
                     attachMode = route.attachToItemId != null,
                     rewalkMode = route.rewalkItemId != null,
+                    isSaving = isSaving,
                     userMessage = userMessage,
                     onDismissUserMessage = vm::clearUserMessage,
                     onAddUris = vm::addSessionPhotosFromUris,
@@ -230,6 +249,7 @@ private fun FieldPunchApp(vm: FieldPunchViewModel) {
                     updates = emptyList(),
                     sessionPhotos = captureSession?.photos.orEmpty(),
                     projectLocations = projectLocations,
+                    isSaving = isSaving,
                     userMessage = userMessage,
                     onDismissUserMessage = vm::clearUserMessage,
                     onBack = vm::pop,
@@ -280,12 +300,16 @@ private fun FieldPunchApp(vm: FieldPunchViewModel) {
                     updates = state.updatesWithPhotosForItem(existingItem.id),
                     sessionPhotos = emptyList(),
                     projectLocations = projectLocations,
+                    isSaving = isSaving,
                     userMessage = userMessage,
                     onDismissUserMessage = vm::clearUserMessage,
                     onBack = { vm.discardItemEdit(existingItem.id) },
                     onSaveNew = { _, _, _, _, _, _, _, _, _ -> },
                     onUpdateExisting = { title, loc, trades, subs, prio, status, due, notes ->
                         vm.updateExistingItem(project.id, existingItem.id, title, loc, trades, subs, prio, status, due, notes)
+                    },
+                    onUpdateExistingWithNote = { title, loc, trades, subs, prio, status, due, notes, pendingNote ->
+                        vm.updateExistingItem(project.id, existingItem.id, title, loc, trades, subs, prio, status, due, notes, pendingNote)
                     },
                     onDeleteExisting = { vm.softDeleteItems(project.id, listOf(existingItem.id), exitToProject = true) },
                     onDiscardCreation = { vm.discardItemEdit(existingItem.id) },
@@ -334,6 +358,7 @@ private fun FieldPunchApp(vm: FieldPunchViewModel) {
                 PhotoMarkupScreen(
                     originalPath = photo.originalPath.ifBlank { photo.displayPath },
                     initialMarkupJson = photo.markupJson,
+                    isSaving = isSaving,
                     userMessage = userMessage,
                     onDismissUserMessage = vm::clearUserMessage,
                     onBack = vm::pop,
@@ -350,6 +375,7 @@ private fun FieldPunchApp(vm: FieldPunchViewModel) {
                 PhotoMarkupScreen(
                     originalPath = sp.originalPath,
                     initialMarkupJson = sp.markupJson,
+                    isSaving = isSaving,
                     userMessage = userMessage,
                     onDismissUserMessage = vm::clearUserMessage,
                     onBack = vm::pop,
