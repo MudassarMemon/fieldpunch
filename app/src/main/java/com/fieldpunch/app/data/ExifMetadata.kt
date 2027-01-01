@@ -1,3 +1,4 @@
+// Reads capture date, GPS, and heading from a photo's own EXIF data.
 package com.fieldpunch.app.data
 
 import java.text.ParsePosition

@@ -1,3 +1,4 @@
+// Tests for deleted-item gap detection, run collapsing, and visibility rules.
 package com.fieldpunch.app.data
 
 import org.junit.Assert.assertEquals

@@ -1,3 +1,4 @@
+// Compose UI tests for deleted-item placeholder rows.
 package com.fieldpunch.app.ui
 
 import androidx.compose.runtime.getValue

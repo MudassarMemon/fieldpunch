@@ -1,3 +1,4 @@
+// Persists app settings (theme, branding, inspector) with DataStore.
 package com.fieldpunch.app.data
 
 import android.content.Context

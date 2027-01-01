@@ -1,3 +1,4 @@
+// On-device check that the app context resolves to the FieldPunch package.
 package com.fieldpunch.app
 
 import androidx.test.ext.junit.runners.AndroidJUnit4

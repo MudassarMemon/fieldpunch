@@ -1,3 +1,4 @@
+// Seeds the Riverside Medical Office TI sample project and its photos.
 package com.fieldpunch.app.data
 
 import androidx.annotation.DrawableRes

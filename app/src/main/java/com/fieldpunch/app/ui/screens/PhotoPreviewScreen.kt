@@ -1,3 +1,4 @@
+// Full-screen photo viewer with stamp details and entry to markup.
 package com.fieldpunch.app.ui.screens
 
 import androidx.activity.compose.BackHandler

@@ -1,3 +1,4 @@
+// Renders photo markup annotations (strokes, shapes, text) onto bitmaps.
 package com.fieldpunch.app.markup
 
 import android.content.Context

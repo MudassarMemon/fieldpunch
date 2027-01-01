@@ -1,3 +1,4 @@
+// Tests that punch item form drafts survive the photo viewer and recreation.
 package com.fieldpunch.app.ui
 
 import androidx.compose.animation.AnimatedContent

@@ -1,3 +1,4 @@
+// Tests for database file naming, transactions, and purge behavior.
 package com.fieldpunch.app.data
 
 import android.content.Context

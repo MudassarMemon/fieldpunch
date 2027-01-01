@@ -1,3 +1,4 @@
+// Lists soft-deleted items with restore and permanent delete actions.
 package com.fieldpunch.app.ui.screens
 
 import androidx.activity.compose.BackHandler

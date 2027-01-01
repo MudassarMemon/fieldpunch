@@ -1,3 +1,4 @@
+// Tests for mapping full, partial, invalid, and missing EXIF metadata.
 package com.fieldpunch.app.data
 
 import com.fieldpunch.app.export.photoMetadataCsv

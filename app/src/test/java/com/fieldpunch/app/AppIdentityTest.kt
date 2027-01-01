@@ -1,3 +1,4 @@
+// Verifies the app's package, application ID, and version metadata.
 package com.fieldpunch.app
 
 import android.content.Context

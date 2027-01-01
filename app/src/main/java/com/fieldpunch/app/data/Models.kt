@@ -1,3 +1,4 @@
+// Room entities and domain models for projects, punch items, photos, and history.
 package com.fieldpunch.app.data
 
 import androidx.compose.ui.graphics.Color

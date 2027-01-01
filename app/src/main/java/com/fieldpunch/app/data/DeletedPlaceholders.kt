@@ -1,3 +1,4 @@
+// Builds the collapsed "#N · Deleted" rows from gaps in item numbering.
 package com.fieldpunch.app.data
 
 sealed interface PunchListRow {
