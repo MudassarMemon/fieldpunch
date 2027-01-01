@@ -127,4 +127,134 @@ class FieldPunchDatabaseAndTransactionTest {
             db.close()
         }
     }
+
+    @Test
+    fun `trailing placeholders survive 30-day purge and all-items purge without reusing numbers`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, FieldPunchDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+
+        try {
+            val repo = FieldPunchRepository(
+                context = context,
+                db = db,
+                settingsStore = SettingsDataStore(context),
+                photoStorage = PhotoFileStorage(context),
+            )
+            val t0 = 1_700_000_000_000L
+            val projectId = repo.createProject(name = "Purge Persistence Site", now = t0)
+            val id1 = repo.createItem(projectId = projectId, title = "Item 1", now = t0)
+            val id2 = repo.createItem(projectId = projectId, title = "Item 2", now = t0)
+            val id3 = repo.createItem(projectId = projectId, title = "Item 3", now = t0)
+            val id4 = repo.createItem(projectId = projectId, title = "Item 4", now = t0)
+
+            // Soft-delete trailing items #3 and #4
+            repo.softDeleteItems(listOf(id3, id4), now = t0)
+
+            // Before 30 days: purge keeps them restorable
+            repo.purgeExpiredDeleted(now = t0 + RECENTLY_DELETED_RETENTION_MS - 1_000L)
+            val projectBeforePurge = db.projectDao().getById(projectId)!!
+            val itemsBeforePurge = repo.getItemsByProject(projectId)
+            assertEquals(5, projectBeforePurge.nextItemNumber)
+            val rowsBeforePurge = buildPunchListRowsWithPlaceholders(itemsBeforePurge, projectBeforePurge.nextItemNumber)
+            assertEquals(
+                PunchListRow.DeletedPlaceholder(3, 4, hasRestorable = true),
+                rowsBeforePurge.last(),
+            )
+
+            // After 30 days: purge hard-deletes #3 and #4, but trailing placeholder #3–#4 survives
+            repo.purgeExpiredDeleted(now = t0 + RECENTLY_DELETED_RETENTION_MS + 1_000L)
+            val projectAfterPurge = db.projectDao().getById(projectId)!!
+            val itemsAfterPurge = repo.getItemsByProject(projectId)
+            assertEquals(2, itemsAfterPurge.size)
+            assertEquals(5, projectAfterPurge.nextItemNumber)
+
+            val rowsAfterPurge = buildPunchListRowsWithPlaceholders(itemsAfterPurge, projectAfterPurge.nextItemNumber)
+            assertEquals(3, rowsAfterPurge.size)
+            assertEquals(1, (rowsAfterPurge[0] as PunchListRow.Item).item.itemNumber)
+            assertEquals(2, (rowsAfterPurge[1] as PunchListRow.Item).item.itemNumber)
+            assertEquals(
+                PunchListRow.DeletedPlaceholder(3, 4, hasRestorable = false),
+                rowsAfterPurge[2],
+            )
+
+            // Creating a new item after purge allocates #5 (never reuses #3 or #4)
+            val id5 = repo.createItem(projectId = projectId, title = "Item 5", now = t0 + RECENTLY_DELETED_RETENTION_MS + 2_000L)
+            assertEquals(5, db.punchItemDao().getById(id5)?.itemNumber)
+
+            // Soft-delete and purge EVERY remaining item (#1, #2, #5)
+            val tDeleteAll = t0 + RECENTLY_DELETED_RETENTION_MS + 3_000L
+            repo.softDeleteItems(listOf(id1, id2, id5), now = tDeleteAll)
+            repo.purgeExpiredDeleted(now = tDeleteAll + RECENTLY_DELETED_RETENTION_MS + 1_000L)
+
+            val projectAllPurged = db.projectDao().getById(projectId)!!
+            val itemsAllPurged = repo.getItemsByProject(projectId)
+            assertTrue("All rows should be hard-deleted after purge", itemsAllPurged.isEmpty())
+            assertEquals(6, projectAllPurged.nextItemNumber)
+            assertEquals(
+                listOf(PunchListRow.DeletedPlaceholder(1, 5, hasRestorable = false)),
+                buildPunchListRowsWithPlaceholders(itemsAllPurged, projectAllPurged.nextItemNumber),
+            )
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun `permanentlyDeleteItem, emptyRecentlyDeleted, updateProject, and sample seeder keep nextItemNumber consistent`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, FieldPunchDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+
+        try {
+            val repo = FieldPunchRepository(
+                context = context,
+                db = db,
+                settingsStore = SettingsDataStore(context),
+                photoStorage = PhotoFileStorage(context),
+            )
+
+            // Verify sample seeder keeps nextItemNumber consistent
+            val sampleProjectId = loadSampleJobsiteProject(repo)
+            val sampleProject = db.projectDao().getById(sampleProjectId)!!
+            val sampleItems = repo.getItemsByProject(sampleProjectId)
+            assertTrue("Sample project should seed items", sampleItems.isNotEmpty())
+            assertEquals(sampleItems.size + 1, sampleProject.nextItemNumber)
+            assertEquals((1..sampleItems.size).toList(), sampleItems.map { it.itemNumber })
+            val seededRows = buildPunchListRowsWithPlaceholders(sampleItems, sampleProject.nextItemNumber)
+            assertTrue(
+                "Freshly seeded project should have no placeholder gaps",
+                seededRows.none { it is PunchListRow.DeletedPlaceholder },
+            )
+
+            // Updating project metadata must preserve nextItemNumber
+            repo.updateProject(sampleProject.copy(name = "Renamed Sample Project"))
+            assertEquals(sampleProject.nextItemNumber, db.projectDao().getById(sampleProjectId)!!.nextItemNumber)
+
+            // Permanent delete and emptyRecentlyDeleted must preserve nextItemNumber
+            val lastTwo = sampleItems.takeLast(2)
+            repo.softDeleteItems(lastTwo.map { it.id })
+            repo.permanentlyDeleteItem(lastTwo[0].id)
+            repo.emptyRecentlyDeleted(sampleProjectId)
+
+            val afterPermanent = db.projectDao().getById(sampleProjectId)!!
+            assertEquals(sampleItems.size + 1, afterPermanent.nextItemNumber)
+            val rowsAfterPermanent = buildPunchListRowsWithPlaceholders(
+                repo.getItemsByProject(sampleProjectId),
+                afterPermanent.nextItemNumber,
+            )
+            assertEquals(
+                PunchListRow.DeletedPlaceholder(
+                    startNumber = lastTwo[0].itemNumber,
+                    endNumber = lastTwo[1].itemNumber,
+                    hasRestorable = false,
+                ),
+                rowsAfterPermanent.last(),
+            )
+        } finally {
+            db.close()
+        }
+    }
 }
