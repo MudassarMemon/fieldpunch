@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -58,6 +59,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -124,6 +126,7 @@ import com.fieldpunch.app.ui.components.JobsiteInput
 import com.fieldpunch.app.ui.components.JobsiteTopBar
 import com.fieldpunch.app.ui.theme.LocalJobsiteColors
 import com.fieldpunch.app.ui.theme.SafetyOrange
+import com.fieldpunch.app.ui.theme.SafetyOrangeFilled
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.PI
@@ -433,7 +436,7 @@ fun PhotoMarkupScreen(
                             }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
@@ -504,8 +507,8 @@ fun PhotoMarkupScreen(
                                 )
                                 FlowRow(
                                     modifier = Modifier.weight(1f),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(0.dp),
+                                    verticalArrangement = Arrangement.spacedBy(0.dp),
                                 ) {
                                     MARKUP_BACKGROUNDS.forEach { (label, hex) ->
                                         BackgroundColorSwatch(
@@ -875,8 +878,8 @@ fun PhotoMarkupScreen(
                     Text("Background", style = MaterialTheme.typography.labelSmall, color = colors.muted)
                     FlowRow(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(0.dp),
+                        verticalArrangement = Arrangement.spacedBy(0.dp),
                     ) {
                         MARKUP_BACKGROUNDS.forEach { (label, hex) ->
                             BackgroundColorSwatch(
@@ -1119,12 +1122,12 @@ private fun StyleToggleChip(
 ) {
     val colors = LocalJobsiteColors.current
     val bgColor = when {
-        selected -> SafetyOrange
+        selected -> SafetyOrangeFilled
         isDarkSurface -> Color.White.copy(alpha = 0.08f)
         else -> colors.input
     }
     val borderColor = when {
-        selected -> SafetyOrange
+        selected -> SafetyOrangeFilled
         isDarkSurface -> Color.White.copy(alpha = 0.24f)
         else -> colors.hairline
     }
@@ -1133,33 +1136,41 @@ private fun StyleToggleChip(
         isDarkSurface -> Color(0xFFE5E7EB)
         else -> colors.onCanvas
     }
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(10.dp),
-        color = bgColor,
-        border = BorderStroke(width = if (selected) 1.5.dp else 1.dp, color = borderColor),
+    Box(
+        contentAlignment = Alignment.Center,
         modifier = modifier
-            .widthIn(min = 38.dp)
-            .heightIn(min = 34.dp)
+            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+            .minimumInteractiveComponentSize()
+            .clip(RoundedCornerShape(10.dp))
             .semantics {
                 role = Role.Button
                 this.selected = selected
-            },
+            }
+            .clickable(onClick = onClick),
     ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+        Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = bgColor,
+            border = BorderStroke(width = if (selected) 1.5.dp else 1.dp, color = borderColor),
+            modifier = Modifier
+                .widthIn(min = 38.dp)
+                .heightIn(min = 34.dp),
         ) {
-            Text(
-                text = label,
-                color = textColor,
-                fontFamily = FontFamily.Serif,
-                fontSize = 14.sp,
-                fontWeight = fontWeight,
-                fontStyle = fontStyle,
-                textDecoration = textDecoration,
-                maxLines = 1,
-            )
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            ) {
+                Text(
+                    text = label,
+                    color = textColor,
+                    fontFamily = FontFamily.Serif,
+                    fontSize = 14.sp,
+                    fontWeight = fontWeight,
+                    fontStyle = fontStyle,
+                    textDecoration = textDecoration,
+                    maxLines = 1,
+                )
+            }
         }
     }
 }
@@ -1183,48 +1194,56 @@ private fun BackgroundColorSwatch(
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
-            .size(32.dp)
+            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+            .minimumInteractiveComponentSize()
             .clip(CircleShape)
-            .then(
-                if (selected) {
-                    Modifier.border(width = 2.5.dp, color = SafetyOrange, shape = CircleShape)
-                } else {
-                    Modifier
-                }
-            )
             .semantics {
                 contentDescription = label
                 role = Role.Button
                 this.selected = selected
             }
             .testTag("markup_bg_${label.lowercase()}")
-            .clickable(onClick = onClick)
-            .padding(if (selected) 4.dp else 2.dp),
+            .clickable(onClick = onClick),
     ) {
-        if (isNone) {
-            Canvas(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clip(CircleShape)
-                    .border(width = 1.dp, color = innerBorderColor, shape = CircleShape),
-            ) {
-                val inset = size.width * 0.18f
-                drawLine(
-                    color = Color(0xFFE53935),
-                    start = Offset(inset, size.height - inset),
-                    end = Offset(size.width - inset, inset),
-                    strokeWidth = 2.2.dp.toPx(),
-                    cap = StrokeCap.Round,
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(32.dp)
+                .clip(CircleShape)
+                .then(
+                    if (selected) {
+                        Modifier.border(width = 2.5.dp, color = SafetyOrange, shape = CircleShape)
+                    } else {
+                        Modifier
+                    }
+                )
+                .padding(if (selected) 4.dp else 2.dp),
+        ) {
+            if (isNone) {
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(CircleShape)
+                        .border(width = 1.dp, color = innerBorderColor, shape = CircleShape),
+                ) {
+                    val inset = size.width * 0.18f
+                    drawLine(
+                        color = Color(0xFFE53935),
+                        start = Offset(inset, size.height - inset),
+                        end = Offset(size.width - inset, inset),
+                        strokeWidth = 2.2.dp.toPx(),
+                        cap = StrokeCap.Round,
+                    )
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(CircleShape)
+                        .background(Color(parseColorHex(hex)))
+                        .border(width = 1.dp, color = innerBorderColor, shape = CircleShape),
                 )
             }
-        } else {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clip(CircleShape)
-                    .background(Color(parseColorHex(hex)))
-                    .border(width = 1.dp, color = innerBorderColor, shape = CircleShape),
-            )
         }
     }
 }

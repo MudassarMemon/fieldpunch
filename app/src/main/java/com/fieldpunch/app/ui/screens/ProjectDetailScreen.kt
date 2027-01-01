@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -84,6 +85,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
@@ -117,6 +119,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -163,6 +168,7 @@ import com.fieldpunch.app.ui.components.StatusPill
 import com.fieldpunch.app.ui.theme.JetBrainsMonoFontFamily
 import com.fieldpunch.app.ui.theme.LocalJobsiteColors
 import com.fieldpunch.app.ui.theme.SafetyOrange
+import com.fieldpunch.app.ui.theme.SafetyOrangeFilled
 import kotlinx.coroutines.launch
 import java.io.File
 import kotlin.math.roundToInt
@@ -522,7 +528,7 @@ fun ProjectDetailScreen(
                     expanded = expandedFab,
                     icon = { Icon(Icons.Default.Add, contentDescription = "New punch item") },
                     text = { Text("Add item", fontWeight = FontWeight.SemiBold) },
-                    containerColor = SafetyOrange,
+                    containerColor = SafetyOrangeFilled,
                     contentColor = Color.White,
                     shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.testTag("new_punch_item_fab"),
@@ -1430,7 +1436,10 @@ fun ProjectDetailScreen(
                                     onCheckedChange = { checked ->
                                         subsDraft = if (checked) subsDraft + sub else subsDraft - sub
                                     },
-                                    colors = CheckboxDefaults.colors(checkedColor = SafetyOrange),
+                                    colors = CheckboxDefaults.colors(
+                                        checkedColor = SafetyOrangeFilled,
+                                        checkmarkColor = Color.White,
+                                    ),
                                 )
                                 Text(sub, color = colors.onCanvas)
                             }
@@ -1553,7 +1562,7 @@ private fun ToggleRow(label: String, checked: Boolean, onCheckedChange: (Boolean
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(checkedTrackColor = SafetyOrange),
+            colors = SwitchDefaults.colors(checkedTrackColor = SafetyOrangeFilled),
         )
     }
 }
@@ -1615,18 +1624,32 @@ private fun PunchItemCardRow(
                 if (selectionMode && !isDeleted) {
                     Box(
                         modifier = Modifier
-                            .size(28.dp)
-                            .padding(end = 6.dp),
+                            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                            .minimumInteractiveComponentSize()
+                            .clip(CircleShape)
+                            .clickable(
+                                role = Role.Checkbox,
+                                onClickLabel = if (isSelected) "Deselect item" else "Select item",
+                                onClick = { onToggleSelection(item.id) },
+                            )
+                            .semantics {
+                                contentDescription = if (isSelected) {
+                                    "Selected item #${item.itemNumber}"
+                                } else {
+                                    "Select item #${item.itemNumber}"
+                                }
+                            }
+                            .testTag("punch_item_checkbox_${item.itemNumber}"),
                         contentAlignment = Alignment.Center,
                     ) {
                         Box(
                             modifier = Modifier
                                 .size(22.dp)
                                 .clip(CircleShape)
-                                .background(if (isSelected) SafetyOrange else Color.Transparent)
+                                .background(if (isSelected) SafetyOrangeFilled else Color.Transparent)
                                 .border(
                                     1.5.dp,
-                                    if (isSelected) SafetyOrange else colors.muted,
+                                    if (isSelected) SafetyOrangeFilled else colors.muted,
                                     CircleShape,
                                 ),
                             contentAlignment = Alignment.Center,
@@ -1634,7 +1657,7 @@ private fun PunchItemCardRow(
                             if (isSelected) {
                                 Icon(
                                     Icons.Default.Check,
-                                    contentDescription = "Selected",
+                                    contentDescription = null,
                                     tint = Color.White,
                                     modifier = Modifier.size(14.dp),
                                 )

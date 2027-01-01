@@ -65,6 +65,7 @@ import com.fieldpunch.app.ui.components.RecoveredPhotosBanner
 import com.fieldpunch.app.ui.theme.JetBrainsMonoFontFamily
 import com.fieldpunch.app.ui.theme.LocalJobsiteColors
 import com.fieldpunch.app.ui.theme.SafetyOrange
+import com.fieldpunch.app.ui.theme.SafetyOrangeFilled
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -152,7 +153,7 @@ fun ProjectListScreen(
                     )
                 },
                 text = { Text(stringResource(R.string.action_new_project), fontWeight = FontWeight.SemiBold) },
-                containerColor = SafetyOrange,
+                containerColor = SafetyOrangeFilled,
                 contentColor = Color.White,
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.testTag("new_project_fab"),

@@ -21,6 +21,8 @@ val JobsiteLightOnCanvas = Color(0xFF111827)
 // Brand & Accent Colors
 val SafetyOrange = Color(0xFFF97316)
 val SafetyOrangePressed = Color(0xFFEA580C)
+val SafetyOrangeFilled = Color(0xFFC2410C) // 5.18:1 WCAG AA contrast with Color.White
+val SafetyOrangeFilledPressed = Color(0xFF9A3412)
 val SafetyOrangeDarkText = Color(0xFFC2410C)
 val DangerRed = Color(0xFFEF4444)
 val DangerRedLight = Color(0xFFDC2626)

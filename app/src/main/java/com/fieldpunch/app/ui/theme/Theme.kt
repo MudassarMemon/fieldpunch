@@ -39,7 +39,7 @@ val LocalJobsiteColors = staticCompositionLocalOf {
 }
 
 private val FieldPunchDarkColorScheme = darkColorScheme(
-    primary = SafetyOrange,
+    primary = SafetyOrangeFilled,
     onPrimary = Color.White,
     primaryContainer = Color(0xFF3A1D0A),
     onPrimaryContainer = Color(0xFFFFDCC4),
@@ -58,7 +58,7 @@ private val FieldPunchDarkColorScheme = darkColorScheme(
 )
 
 private val FieldPunchLightColorScheme = lightColorScheme(
-    primary = SafetyOrange,
+    primary = SafetyOrangeFilled,
     onPrimary = Color.White,
     primaryContainer = Color(0xFFFFEDD5),
     onPrimaryContainer = SafetyOrangeDarkText,

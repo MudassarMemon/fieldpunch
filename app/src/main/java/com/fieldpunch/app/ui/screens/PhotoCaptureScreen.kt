@@ -74,6 +74,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -110,6 +114,7 @@ import com.fieldpunch.app.ui.components.JobsiteOutlinedButton
 import com.fieldpunch.app.ui.components.JobsiteTopBar
 import com.fieldpunch.app.ui.theme.LocalJobsiteColors
 import com.fieldpunch.app.ui.theme.SafetyOrange
+import com.fieldpunch.app.ui.theme.SafetyOrangeFilled
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -684,6 +689,10 @@ fun PhotoCaptureScreen(
                         border = BorderStroke(4.dp, SafetyOrange),
                         modifier = Modifier
                             .size(70.dp)
+                            .semantics {
+                                contentDescription = "Take photo"
+                                role = Role.Button
+                            }
                             .testTag("camera_shutter_button"),
                     ) {}
 
@@ -691,7 +700,7 @@ fun PhotoCaptureScreen(
                         onClick = onContinue,
                         enabled = canContinue,
                         shape = RoundedCornerShape(12.dp),
-                        color = if (canContinue) SafetyOrange else Color.White.copy(alpha = 0.12f),
+                        color = if (canContinue) SafetyOrangeFilled else Color.White.copy(alpha = 0.12f),
                         modifier = Modifier
                             .size(48.dp)
                             .testTag("capture_continue_button"),

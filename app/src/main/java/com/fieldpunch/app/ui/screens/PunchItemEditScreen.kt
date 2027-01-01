@@ -92,6 +92,7 @@ import com.fieldpunch.app.ui.components.JobsitePrimaryButton
 import com.fieldpunch.app.ui.components.JobsiteTopBar
 import com.fieldpunch.app.ui.theme.LocalJobsiteColors
 import com.fieldpunch.app.ui.theme.SafetyOrange
+import com.fieldpunch.app.ui.theme.SafetyOrangeFilled
 import java.io.File
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
@@ -541,7 +542,10 @@ fun PunchItemEditScreen(
                                 Checkbox(
                                     checked = sub.isCompleted,
                                     onCheckedChange = { onToggleSubCompleted(sub.subcontractorName, it) },
-                                    colors = CheckboxDefaults.colors(checkedColor = SafetyOrange),
+                                    colors = CheckboxDefaults.colors(
+                                        checkedColor = SafetyOrangeFilled,
+                                        checkmarkColor = Color.White,
+                                    ),
                                 )
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(sub.subcontractorName, style = MaterialTheme.typography.bodyMedium, color = colors.onCanvas)

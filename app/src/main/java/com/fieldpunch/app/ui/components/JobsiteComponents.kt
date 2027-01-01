@@ -74,6 +74,7 @@ import com.fieldpunch.app.ui.theme.JetBrainsMonoFontFamily
 import com.fieldpunch.app.ui.theme.LocalJobsiteColors
 import com.fieldpunch.app.ui.theme.PatrickHandFontFamily
 import com.fieldpunch.app.ui.theme.SafetyOrange
+import com.fieldpunch.app.ui.theme.SafetyOrangeFilled
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -207,9 +208,9 @@ fun JobsitePrimaryButton(
         modifier = modifier.heightIn(min = 48.dp),
         shape = RoundedCornerShape(14.dp),
         colors = ButtonDefaults.buttonColors(
-            containerColor = SafetyOrange,
+            containerColor = SafetyOrangeFilled,
             contentColor = Color.White,
-            disabledContainerColor = SafetyOrange.copy(alpha = 0.4f),
+            disabledContainerColor = SafetyOrangeFilled.copy(alpha = 0.4f),
             disabledContentColor = Color.White.copy(alpha = 0.7f),
         ),
         contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
@@ -433,7 +434,7 @@ fun JobsiteDatePickerDialog(
                 headlineContentColor = colors.onCanvas,
                 weekdayContentColor = colors.muted,
                 dayContentColor = colors.onCanvas,
-                selectedDayContainerColor = SafetyOrange,
+                selectedDayContainerColor = SafetyOrangeFilled,
                 selectedDayContentColor = Color.White,
                 todayContentColor = SafetyOrange,
                 todayDateBorderColor = SafetyOrange,
