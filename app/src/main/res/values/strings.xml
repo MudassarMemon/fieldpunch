@@ -10,15 +10,9 @@
     <string name="action_save_project">Save project</string>
     <string name="action_delete_project">Delete Project</string>
     <string name="action_export">Export</string>
-    <string name="action_capture">Capture</string>
     <string name="action_save">Save</string>
-    <string name="action_cancel">Cancel</string>
-    <string name="action_delete">Delete</string>
-    <string name="action_discard">Discard</string>
-    <string name="action_restore">Restore</string>
     <string name="action_undo">Undo</string>
     <string name="action_redo">Redo</string>
-    <string name="title_projects">Projects</string>
     <string name="title_new_project">New project</string>
     <string name="title_project_settings">Project Settings</string>
     <string name="title_recently_deleted">Recently Deleted</string>

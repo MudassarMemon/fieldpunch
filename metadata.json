@@ -1,6 +1,0 @@
-{
-  "name": "FieldPunch",
-  "description": "Offline-first construction punch list and field inspection app with photo markup, re-walk updates, and PDF/CSV export.",
-  "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
-}

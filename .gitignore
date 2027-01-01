@@ -26,10 +26,15 @@
 # Secrets & Environment variables
 .env
 .env.local
+.env.*
+keystore.properties
+google-services.json
 
 # Keystores / Signing
 *.jks
 *.keystore
+*.p12
+*.pem
 
 # macOS system files
 .DS_Store
