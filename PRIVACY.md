@@ -3,7 +3,7 @@
 **Effective Date:** January 1, 2027  
 **App:** FieldPunch (Android)  
 **Developer:** Mudassar Memon  
-**Contact:** [https://github.com/MudassarMemon/fieldpunch/issues](https://github.com/MudassarMemon/fieldpunch/issues)
+**Contact:** [https://github.com/MudassarMemon/fieldpunch-android/issues](https://github.com/MudassarMemon/fieldpunch-android/issues)
 
 ---
 
@@ -46,7 +46,7 @@ FieldPunch does **not** declare or use the `INTERNET` permission, background loc
 FieldPunch does not use any third-party cloud services, advertising networks, analytics libraries, or external APIs.
 
 - **Android system components:** The system photo picker, file picker (Storage Access Framework), and share sheet are part of the Android operating system. Any app or service you choose to send an exported PDF or CSV to is governed by that app's own privacy policy.
-- **Bundled fonts:** App fonts (Plus Jakarta Sans, JetBrains Mono, and Patrick Hand) are bundled locally inside the app and are not downloaded from the internet.
+- **Bundled fonts:** App fonts (Plus Jakarta Sans and JetBrains Mono) are bundled locally inside the app and are not downloaded from the internet.
 
 ---
 
@@ -89,4 +89,4 @@ If FieldPunch's data practices change in a future release, we will update this p
 ## 9. Contact
 
 If you have questions or privacy inquiries about FieldPunch, please open an issue on GitHub:  
-[https://github.com/MudassarMemon/fieldpunch/issues](https://github.com/MudassarMemon/fieldpunch/issues)
+[https://github.com/MudassarMemon/fieldpunch-android/issues](https://github.com/MudassarMemon/fieldpunch-android/issues)

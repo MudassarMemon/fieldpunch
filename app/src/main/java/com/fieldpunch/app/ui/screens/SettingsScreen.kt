@@ -88,7 +88,7 @@ import kotlinx.coroutines.launch
 import java.io.File
 
 const val PRIVACY_POLICY_ASSET = "PRIVACY.md"
-const val PRIVACY_POLICY_ONLINE_URL = "https://github.com/MudassarMemon/fieldpunch/blob/main/PRIVACY.md"
+const val PRIVACY_POLICY_ONLINE_URL = "https://github.com/MudassarMemon/fieldpunch-android/blob/main/PRIVACY.md"
 
 data class BundledFontLicense(
     val fontName: String,
@@ -98,12 +98,6 @@ data class BundledFontLicense(
 )
 
 val BUNDLED_FONT_LICENSES: List<BundledFontLicense> = listOf(
-    BundledFontLicense(
-        fontName = "Patrick Hand",
-        attribution = "Patrick Wagesreiter",
-        licenseName = "SIL Open Font License 1.1",
-        assetPath = "licenses/PatrickHand-OFL.txt",
-    ),
     BundledFontLicense(
         fontName = "Plus Jakarta Sans",
         attribution = "Tokotype",
@@ -413,7 +407,7 @@ fun SettingsScreen(
                     SettingsActionRow(
                         icon = Icons.Default.Description,
                         title = "Open-source licenses",
-                        subtitle = "Bundled font licenses (Patrick Hand, Plus Jakarta Sans, JetBrains Mono)",
+                        subtitle = "Bundled font licenses (Plus Jakarta Sans, JetBrains Mono)",
                         onClick = { showLicenses = true },
                         modifier = Modifier.testTag("open_source_licenses_button"),
                     )

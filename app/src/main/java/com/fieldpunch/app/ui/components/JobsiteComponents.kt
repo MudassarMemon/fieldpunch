@@ -72,7 +72,6 @@ import com.fieldpunch.app.data.projectAvatarColor
 import com.fieldpunch.app.data.projectAvatarLetter
 import com.fieldpunch.app.ui.theme.JetBrainsMonoFontFamily
 import com.fieldpunch.app.ui.theme.LocalJobsiteColors
-import com.fieldpunch.app.ui.theme.PatrickHandFontFamily
 import com.fieldpunch.app.ui.theme.SafetyOrange
 import com.fieldpunch.app.ui.theme.SafetyOrangeFilled
 import java.io.File
@@ -520,17 +519,6 @@ fun PriorityPill(
             overflow = TextOverflow.Ellipsis,
         )
     }
-}
-
-@Composable
-fun EmptyStateHintText(text: String, modifier: Modifier = Modifier) {
-    Text(
-        text = text,
-        fontFamily = PatrickHandFontFamily,
-        fontSize = 20.sp,
-        color = SafetyOrange,
-        modifier = modifier,
-    )
 }
 
 @Composable

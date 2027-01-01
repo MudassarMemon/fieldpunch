@@ -19,5 +19,4 @@
     <string name="title_settings">Settings</string>
     <string name="empty_projects_title">No projects yet</string>
     <string name="empty_projects_body">Create a jobsite project or load a sample punch walk to try PDF and CSV export immediately.</string>
-    <string name="hint_tap_new_project">Tap to create new project</string>
 </resources>

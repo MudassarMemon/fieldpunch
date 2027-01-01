@@ -21,10 +21,6 @@ val JetBrainsMonoFontFamily = FontFamily(
     Font(R.font.jetbrains_mono, FontWeight.Bold),
 )
 
-val PatrickHandFontFamily = FontFamily(
-    Font(R.font.patrick_hand_regular, FontWeight.Normal),
-)
-
 val FieldPunchTypography = Typography(
     headlineLarge = TextStyle(
         fontFamily = PlusJakartaSansFontFamily,

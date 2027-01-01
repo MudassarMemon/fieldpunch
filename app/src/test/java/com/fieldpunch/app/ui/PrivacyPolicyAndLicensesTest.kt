@@ -32,7 +32,7 @@ class PrivacyPolicyAndLicensesTest {
     val composeRule = createComposeRule()
 
     @Test
-    fun `PRIVACY_md and all three bundled OFL font licenses load cleanly from assets`() {
+    fun `PRIVACY_md and both bundled OFL font licenses load cleanly from assets`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val privacyText = loadPrivacyPolicyText(context)
         assertTrue("Policy should mention FieldPunch", privacyText.contains("FieldPunch"))
@@ -40,7 +40,7 @@ class PrivacyPolicyAndLicensesTest {
         assertTrue("Policy should state no data collection", privacyText.contains("No data collection"))
         assertTrue("Policy should state no internet permission", privacyText.contains("No internet permission"))
 
-        assertEqualsCount(3, BUNDLED_FONT_LICENSES.size)
+        assertEqualsCount(2, BUNDLED_FONT_LICENSES.size)
         for (license in BUNDLED_FONT_LICENSES) {
             val content = loadAssetText(context, license.assetPath)
             assertNotNull("Missing bundled license asset ${license.assetPath}", content)
@@ -83,7 +83,7 @@ class PrivacyPolicyAndLicensesTest {
         composeRule.onNodeWithTag("open_source_licenses_button").performClick()
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithText("Patrick Hand").assertIsDisplayed()
+        composeRule.onNodeWithText("Patrick Hand").assertDoesNotExist()
         composeRule.onNodeWithText("Plus Jakarta Sans").assertIsDisplayed()
         composeRule.onNodeWithText("JetBrains Mono").assertIsDisplayed()
 

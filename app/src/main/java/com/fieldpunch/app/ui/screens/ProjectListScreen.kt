@@ -56,7 +56,6 @@ import androidx.compose.ui.unit.dp
 import com.fieldpunch.app.R
 import com.fieldpunch.app.data.CaptureSessionState
 import com.fieldpunch.app.data.ProjectWithCounts
-import com.fieldpunch.app.ui.components.EmptyStateHintText
 import com.fieldpunch.app.ui.components.FieldPunchLogo
 import com.fieldpunch.app.ui.components.JobsiteOutlinedButton
 import com.fieldpunch.app.ui.components.JobsitePrimaryButton
@@ -219,8 +218,6 @@ fun ProjectListScreen(
                                 .fillMaxWidth()
                                 .testTag("load_sample_button"),
                         )
-                        Spacer(Modifier.height(28.dp))
-                        EmptyStateHintText(text = stringResource(R.string.hint_tap_new_project))
                     }
                 }
                 else -> {
