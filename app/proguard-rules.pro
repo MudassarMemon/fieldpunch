@@ -1,21 +1,43 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
-#
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# FieldPunch ProGuard / R8 Rules
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# Keep line numbers and source file names for readable crash stack traces
+-keepattributes SourceFile,LineNumberTable
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
+# Room Database, DAOs, Entities, TypeConverters, and generated *_Impl classes
+-keep class com.fieldpunch.app.data.FieldPunchDatabase { *; }
+-keep class com.fieldpunch.app.data.FieldPunchDatabase_Impl { *; }
+-keep class com.fieldpunch.app.data.*Dao { *; }
+-keep class com.fieldpunch.app.data.*Dao_Impl { *; }
+-keep class com.fieldpunch.app.data.*Entity { *; }
+-keep class com.fieldpunch.app.data.FieldPunchTypeConverters { *; }
+-keep class * extends androidx.room.RoomDatabase
+-keep @androidx.room.Entity class *
+-keep @androidx.room.Dao class *
+-keepclassmembers class * extends androidx.room.RoomDatabase {
+    <init>(...);
+}
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# Compose / AndroidX Lifecycle ViewModel & SavedStateHandle constructors
+-keep class com.fieldpunch.app.ui.FieldPunchViewModel {
+    public <init>(...);
+}
+-keepclassmembers class * extends androidx.lifecycle.ViewModel {
+    public <init>(...);
+}
+-keepclassmembers class * extends androidx.lifecycle.AndroidViewModel {
+    public <init>(...);
+}
+
+# DataStore Preferences & Protobuf
+-keep class androidx.datastore.preferences.** { *; }
+-keepclassmembers class * extends androidx.datastore.preferences.protobuf.GeneratedMessageLite {
+    <fields>;
+}
+
+# CameraX
+-keep class androidx.camera.** { *; }
+-keepclassmembers class androidx.camera.** { *; }
+
+# AndroidX ExifInterface & FileProvider
+-keep class androidx.exifinterface.media.ExifInterface { *; }
+-keep class androidx.core.content.FileProvider { *; }
