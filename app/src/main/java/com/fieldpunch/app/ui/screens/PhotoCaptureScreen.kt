@@ -1,8 +1,6 @@
 package com.fieldpunch.app.ui.screens
 
-import android.Manifest
 import android.content.Context
-import android.content.pm.PackageManager
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
@@ -43,7 +41,11 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.GpsFixed
+import androidx.compose.material.icons.filled.GpsNotFixed
+import androidx.compose.material.icons.filled.GpsOff
 import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -59,8 +61,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -75,20 +79,39 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import coil.compose.AsyncImage
 import com.fieldpunch.app.R
+import com.fieldpunch.app.data.CAMERA_PERMISSION
+import com.fieldpunch.app.data.GPS_RATIONALE_MESSAGE
+import com.fieldpunch.app.data.GpsChipAction
+import com.fieldpunch.app.data.GpsPermissionState
+import com.fieldpunch.app.data.GpsUiState
+import com.fieldpunch.app.data.LOCATION_PERMISSIONS
 import com.fieldpunch.app.data.PhotoMetadata
 import com.fieldpunch.app.data.SessionPhoto
+import com.fieldpunch.app.data.fetchCurrentLocation
 import com.fieldpunch.app.data.formatCompassHeading
 import com.fieldpunch.app.data.formatShortTimestamp
+import com.fieldpunch.app.data.gpsChipActionFor
+import com.fieldpunch.app.data.gpsChipLabel
+import com.fieldpunch.app.data.hasCameraPermission
+import com.fieldpunch.app.data.hasCoarseLocationPermission
+import com.fieldpunch.app.data.hasFineLocationPermission
+import com.fieldpunch.app.data.isCameraPermanentlyDenied
+import com.fieldpunch.app.data.openAppSettings
+import com.fieldpunch.app.data.resolveGpsPermissionState
+import com.fieldpunch.app.data.resolveGpsUiState
+import com.fieldpunch.app.data.shouldShowCameraRationale
+import com.fieldpunch.app.data.shouldShowLocationRationale
 import com.fieldpunch.app.ui.components.JobsiteOutlinedButton
 import com.fieldpunch.app.ui.components.JobsiteTopBar
 import com.fieldpunch.app.ui.theme.LocalJobsiteColors
 import com.fieldpunch.app.ui.theme.SafetyOrange
-import com.google.android.gms.location.LocationServices
+import kotlinx.coroutines.launch
 import java.io.File
-import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -96,6 +119,7 @@ fun PhotoCaptureScreen(
     sessionPhotos: List<SessionPhoto>,
     attachMode: Boolean,
     rewalkMode: Boolean,
+    isSaving: Boolean = false,
     userMessage: String? = null,
     onDismissUserMessage: () -> Unit = {},
     onAddUris: (List<Uri>) -> Unit,
@@ -110,6 +134,7 @@ fun PhotoCaptureScreen(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val colors = LocalJobsiteColors.current
+    val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(userMessage) {
@@ -119,18 +144,70 @@ fun PhotoCaptureScreen(
         }
     }
 
-    var hasCameraPerm by remember {
-        mutableStateOf(
-            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
-        )
-    }
+    var hasCameraPerm by remember { mutableStateOf(hasCameraPermission(context)) }
+    var hasRequestedCamera by remember { mutableStateOf(false) }
+    var cameraPermanentlyDenied by remember { mutableStateOf(false) }
     var cameraError by remember { mutableStateOf<String?>(null) }
     var capturing by remember { mutableStateOf(false) }
     var confirmExit by remember { mutableStateOf(false) }
 
+    var hasRequestedLocation by remember { mutableStateOf(false) }
+    var requestedLocationAfterRationale by remember { mutableStateOf(false) }
+    var deniedLocationAfterRationale by remember { mutableStateOf(false) }
+    var gpsPermissionState by remember {
+        mutableStateOf(
+            resolveGpsPermissionState(
+                hasFine = hasFineLocationPermission(context),
+                hasCoarse = hasCoarseLocationPermission(context),
+                shouldShowRationale = shouldShowLocationRationale(context),
+                hasRequestedBefore = false,
+            )
+        )
+    }
+    var showGpsRationaleDialog by remember { mutableStateOf(false) }
+    var showGpsSettingsDialog by remember { mutableStateOf(false) }
+    var isFetchingLocation by remember { mutableStateOf(false) }
+    var locationFetchToken by remember { mutableIntStateOf(0) }
+
     var latitude by remember { mutableStateOf<Double?>(null) }
     var longitude by remember { mutableStateOf<Double?>(null) }
     var compassHeading by remember { mutableStateOf<Float?>(null) }
+
+    fun refreshPermissionStates() {
+        val camGranted = hasCameraPermission(context)
+        hasCameraPerm = camGranted
+        if (camGranted) {
+            cameraPermanentlyDenied = false
+        } else {
+            cameraPermanentlyDenied = isCameraPermanentlyDenied(
+                hasCamera = false,
+                shouldShowRationale = shouldShowCameraRationale(context),
+                hasRequestedCamera = hasRequestedCamera,
+            )
+        }
+
+        val fine = hasFineLocationPermission(context)
+        val coarse = hasCoarseLocationPermission(context)
+        val wasGranted = gpsPermissionState == GpsPermissionState.GRANTED
+        if (fine || coarse) {
+            deniedLocationAfterRationale = false
+        }
+        val nextGps = resolveGpsPermissionState(
+            hasFine = fine,
+            hasCoarse = coarse,
+            shouldShowRationale = shouldShowLocationRationale(context),
+            hasRequestedBefore = hasRequestedLocation,
+            deniedAfterRationale = deniedLocationAfterRationale,
+        )
+        gpsPermissionState = nextGps
+        if (nextGps == GpsPermissionState.GRANTED && (!wasGranted || (latitude == null && longitude == null))) {
+            locationFetchToken++
+        } else if (nextGps != GpsPermissionState.GRANTED) {
+            latitude = null
+            longitude = null
+            isFetchingLocation = false
+        }
+    }
 
     val imageCapture = remember {
         ImageCapture.Builder()
@@ -138,11 +215,51 @@ fun PhotoCaptureScreen(
             .build()
     }
 
-    val permLauncher = rememberLauncherForActivityResult(
+    // Camera-only permission launcher (never bundles location)
+    val cameraPermLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasRequestedCamera = true
+        val camGranted = granted || hasCameraPermission(context)
+        hasCameraPerm = camGranted
+        cameraPermanentlyDenied = isCameraPermanentlyDenied(
+            hasCamera = camGranted,
+            shouldShowRationale = shouldShowCameraRationale(context),
+            hasRequestedCamera = true,
+        )
+    }
+
+    // Separate optional location permission launcher (FINE + COARSE so Android 12+ offers Precise/Approximate)
+    val locationPermLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { grants ->
-        hasCameraPerm = grants[Manifest.permission.CAMERA] == true ||
-            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        hasRequestedLocation = true
+        val fine = grants[android.Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            hasFineLocationPermission(context)
+        val coarse = grants[android.Manifest.permission.ACCESS_COARSE_LOCATION] == true ||
+            hasCoarseLocationPermission(context)
+        val granted = fine || coarse
+        if (granted) {
+            deniedLocationAfterRationale = false
+        } else if (requestedLocationAfterRationale) {
+            deniedLocationAfterRationale = true
+        }
+        val next = resolveGpsPermissionState(
+            hasFine = fine,
+            hasCoarse = coarse,
+            shouldShowRationale = shouldShowLocationRationale(context),
+            hasRequestedBefore = true,
+            deniedAfterRationale = deniedLocationAfterRationale,
+        )
+        gpsPermissionState = next
+        if (granted) {
+            // Immediately fetch a fresh location without leaving the camera screen
+            locationFetchToken++
+        } else {
+            latitude = null
+            longitude = null
+            isFetchingLocation = false
+        }
     }
 
     val galleryLauncher = rememberLauncherForActivityResult(
@@ -153,19 +270,29 @@ fun PhotoCaptureScreen(
         }
     }
 
-    // Best-effort GPS stamp if permission already granted
-    LaunchedEffect(Unit) {
-        val hasFine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-        val hasCoarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
-        if (hasFine || hasCoarse) {
-            runCatching {
-                LocationServices.getFusedLocationProviderClient(context).lastLocation
-                    .addOnSuccessListener { loc ->
-                        if (loc != null) {
-                            latitude = loc.latitude
-                            longitude = loc.longitude
-                        }
-                    }
+    // Re-check permissions on ON_RESUME (e.g. when returning from Android Settings)
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                refreshPermissionStates()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    // Immediately fetch location whenever granted (initial entry, post-grant, post-Settings, or manual retry)
+    LaunchedEffect(gpsPermissionState, locationFetchToken) {
+        if (gpsPermissionState == GpsPermissionState.GRANTED) {
+            isFetchingLocation = true
+            try {
+                val coords = fetchCurrentLocation(context)
+                if (coords != null) {
+                    latitude = coords.first
+                    longitude = coords.second
+                }
+            } finally {
+                isFetchingLocation = false
             }
         }
     }
@@ -193,6 +320,25 @@ fun PhotoCaptureScreen(
         }
     }
 
+    val gpsUiState = resolveGpsUiState(
+        permissionState = gpsPermissionState,
+        isFetching = isFetchingLocation,
+        latitude = latitude,
+        longitude = longitude,
+    )
+
+    fun handleGpsChipTap() {
+        when (gpsChipActionFor(gpsUiState)) {
+            GpsChipAction.SHOW_RATIONALE -> showGpsRationaleDialog = true
+            GpsChipAction.OPEN_SETTINGS -> showGpsSettingsDialog = true
+            GpsChipAction.REFRESH_LOCATION -> {
+                if (!isFetchingLocation) {
+                    locationFetchToken++
+                }
+            }
+        }
+    }
+
     fun requestExit() {
         if (sessionPhotos.isNotEmpty()) confirmExit = true else onBack()
     }
@@ -200,7 +346,7 @@ fun PhotoCaptureScreen(
     BackHandler(onBack = ::requestExit)
 
     val attaching = attachMode || rewalkMode
-    val canContinue = !capturing && (!attaching || sessionPhotos.isNotEmpty())
+    val canContinue = !capturing && !isSaving && (!attaching || sessionPhotos.isNotEmpty())
 
     Scaffold(
         containerColor = Color.Black,
@@ -284,7 +430,11 @@ fun PhotoCaptureScreen(
                     }
                     Spacer(Modifier.height(14.dp))
                     Text(
-                        text = cameraError ?: "Allow camera access to shoot jobsite photos, or import existing photos from your gallery.",
+                        text = when {
+                            cameraError != null -> cameraError!!
+                            cameraPermanentlyDenied -> "Camera permission is disabled in Android Settings. Open settings to enable it, or import photos from your gallery."
+                            else -> "Allow camera access to shoot jobsite photos, or import existing photos from your gallery."
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         color = Color(0xFFD1D5DB),
                         textAlign = TextAlign.Center,
@@ -307,6 +457,7 @@ fun PhotoCaptureScreen(
                             JobsiteOutlinedButton(
                                 text = "Skip to Details",
                                 onClick = onContinue,
+                                enabled = !isSaving,
                                 contentColor = Color.White,
                                 borderColor = Color.White.copy(alpha = 0.55f),
                                 containerColor = Color.White.copy(alpha = 0.08f),
@@ -315,23 +466,41 @@ fun PhotoCaptureScreen(
                         }
                     }
                     Spacer(Modifier.height(10.dp))
-                    TextButton(
-                        onClick = {
-                            cameraError = null
-                            permLauncher.launch(
-                                arrayOf(
-                                    Manifest.permission.CAMERA,
-                                    Manifest.permission.ACCESS_COARSE_LOCATION,
-                                )
+                    if (cameraPermanentlyDenied) {
+                        TextButton(
+                            onClick = {
+                                if (!openAppSettings(context)) {
+                                    scope.launch {
+                                        snackbarHostState.showSnackbar("Couldn't open app settings.")
+                                    }
+                                }
+                            },
+                            modifier = Modifier.testTag("camera_open_settings_button"),
+                        ) {
+                            Icon(
+                                Icons.Default.Settings,
+                                contentDescription = null,
+                                tint = SafetyOrange,
+                                modifier = Modifier.size(16.dp),
                             )
-                        },
-                    ) {
-                        Text("Grant Camera Permission", color = SafetyOrange)
+                            Spacer(Modifier.size(6.dp))
+                            Text("Open settings", color = SafetyOrange)
+                        }
+                    } else {
+                        TextButton(
+                            onClick = {
+                                cameraError = null
+                                cameraPermLauncher.launch(CAMERA_PERMISSION)
+                            },
+                            modifier = Modifier.testTag("grant_camera_permission_button"),
+                        ) {
+                            Text("Grant Camera Permission", color = SafetyOrange)
+                        }
                     }
                 }
             }
 
-            // Metadata HUD top-left
+            // Metadata HUD top-left with interactive optional GPS chip
             Surface(
                 shape = RoundedCornerShape(12.dp),
                 color = Color.Black.copy(alpha = 0.72f),
@@ -340,18 +509,68 @@ fun PhotoCaptureScreen(
                     .align(Alignment.TopStart)
                     .padding(12.dp),
             ) {
-                Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
                     Text(
                         formatShortTimestamp(System.currentTimeMillis()),
                         color = Color.White,
                         style = MaterialTheme.typography.labelSmall,
                     )
-                    val gpsLine = if (latitude != null && longitude != null) {
-                        String.format(Locale.US, "GPS %.5f, %.5f", latitude, longitude)
-                    } else "GPS optional"
-                    Text(gpsLine, color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.labelSmall)
+                    val gpsIcon = when (gpsUiState) {
+                        is GpsUiState.Ready -> Icons.Default.GpsFixed
+                        GpsUiState.Fetching, GpsUiState.Unavailable -> Icons.Default.GpsNotFixed
+                        GpsUiState.Off, GpsUiState.RationaleNeeded, GpsUiState.PermanentlyDenied -> Icons.Default.GpsOff
+                    }
+                    val gpsAccent = when (gpsUiState) {
+                        is GpsUiState.Ready -> Color(0xFF22C55E)
+                        GpsUiState.Fetching -> SafetyOrange
+                        GpsUiState.PermanentlyDenied -> Color(0xFFFCA5A5)
+                        else -> Color.White.copy(alpha = 0.85f)
+                    }
+                    Surface(
+                        onClick = ::handleGpsChipTap,
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (gpsUiState is GpsUiState.Ready) {
+                            Color(0xFF22C55E).copy(alpha = 0.16f)
+                        } else {
+                            Color.White.copy(alpha = 0.12f)
+                        },
+                        border = BorderStroke(
+                            1.dp,
+                            if (gpsUiState is GpsUiState.Ready) {
+                                Color(0xFF22C55E).copy(alpha = 0.5f)
+                            } else {
+                                Color.White.copy(alpha = 0.26f)
+                            },
+                        ),
+                        modifier = Modifier.testTag("capture_gps_chip"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Icon(
+                                imageVector = gpsIcon,
+                                contentDescription = null,
+                                tint = gpsAccent,
+                                modifier = Modifier.size(14.dp),
+                            )
+                            Text(
+                                text = gpsChipLabel(gpsUiState),
+                                color = gpsAccent,
+                                style = MaterialTheme.typography.labelSmall,
+                            )
+                        }
+                    }
                     compassHeading?.let {
-                        Text("Heading ${formatCompassHeading(it)}", color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.labelSmall)
+                        Text(
+                            "Heading ${formatCompassHeading(it)}",
+                            color = Color.White.copy(alpha = 0.85f),
+                            style = MaterialTheme.typography.labelSmall,
+                        )
                     }
                 }
             }
@@ -490,6 +709,76 @@ fun PhotoCaptureScreen(
         }
     }
 
+    // Optional GPS rationale dialog shown before requesting runtime location permission
+    if (showGpsRationaleDialog) {
+        AlertDialog(
+            onDismissRequest = { showGpsRationaleDialog = false },
+            containerColor = colors.card,
+            title = { Text("Enable optional GPS?", color = colors.onCanvas) },
+            text = {
+                Text(
+                    GPS_RATIONALE_MESSAGE,
+                    color = colors.muted,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showGpsRationaleDialog = false
+                        requestedLocationAfterRationale = gpsPermissionState == GpsPermissionState.RATIONALE_NEEDED
+                        locationPermLauncher.launch(LOCATION_PERMISSIONS)
+                    },
+                    modifier = Modifier.testTag("gps_rationale_allow_button"),
+                ) {
+                    Text("Allow GPS", color = SafetyOrange, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showGpsRationaleDialog = false },
+                    modifier = Modifier.testTag("gps_rationale_cancel_button"),
+                ) {
+                    Text("Not now", color = colors.muted)
+                }
+            },
+        )
+    }
+
+    // Permanently denied GPS settings dialog
+    if (showGpsSettingsDialog) {
+        AlertDialog(
+            onDismissRequest = { showGpsSettingsDialog = false },
+            containerColor = colors.card,
+            title = { Text("Location permission disabled", color = colors.onCanvas) },
+            text = {
+                Text(
+                    "Location access was denied. Open Android Settings to enable GPS for photo stamps. Photos still save normally without GPS.",
+                    color = colors.muted,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showGpsSettingsDialog = false
+                        if (!openAppSettings(context)) {
+                            scope.launch {
+                                snackbarHostState.showSnackbar("Couldn't open app settings.")
+                            }
+                        }
+                    },
+                    modifier = Modifier.testTag("gps_open_settings_button"),
+                ) {
+                    Text("Open settings", color = SafetyOrange, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showGpsSettingsDialog = false }) {
+                    Text("Cancel", color = colors.muted)
+                }
+            },
+        )
+    }
+
     if (confirmExit) {
         AlertDialog(
             onDismissRequest = { confirmExit = false },
@@ -516,6 +805,7 @@ fun PhotoCaptureScreen(
             },
             confirmButton = {
                 TextButton(
+                    enabled = !isSaving,
                     onClick = {
                         confirmExit = false
                         onSaveDraftAndExit()
@@ -532,6 +822,7 @@ fun PhotoCaptureScreen(
                 Row {
                     TextButton(onClick = { confirmExit = false }) { Text("Cancel", color = colors.muted) }
                     TextButton(
+                        enabled = !isSaving,
                         onClick = {
                             confirmExit = false
                             onDiscardAndExit()
