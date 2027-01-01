@@ -31,7 +31,7 @@ The App does not provide cloud sync or backup. Uninstalling the App, clearing it
 
 ## 6. Privacy
 
-Our Privacy Policy explains how the App handles information: https://github.com/MudassarMemon/fieldpunch-android/blob/main/PRIVACY.md
+Our Privacy Policy explains how the App handles information: https://github.com/MudassarMemon/fieldpunch-android/blob/main/docs/PRIVACY.md
 
 ## 7. No warranty
 

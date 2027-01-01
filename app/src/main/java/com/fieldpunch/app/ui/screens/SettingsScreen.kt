@@ -88,7 +88,7 @@ import kotlinx.coroutines.launch
 import java.io.File
 
 const val PRIVACY_POLICY_ASSET = "PRIVACY.md"
-const val PRIVACY_POLICY_ONLINE_URL = "https://github.com/MudassarMemon/fieldpunch-android/blob/main/PRIVACY.md"
+const val PRIVACY_POLICY_ONLINE_URL = "https://github.com/MudassarMemon/fieldpunch-android/blob/main/docs/PRIVACY.md"
 
 data class BundledFontLicense(
     val fontName: String,

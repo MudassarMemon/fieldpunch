@@ -6,7 +6,7 @@ plugins {
 
 val generatedPrivacyAssetsDir = layout.buildDirectory.dir("generated/privacy_assets")
 val syncPrivacyPolicy = tasks.register<Copy>("syncPrivacyPolicy") {
-  from(rootProject.layout.projectDirectory.file("PRIVACY.md"))
+  from(rootProject.layout.projectDirectory.file("docs/PRIVACY.md"))
   into(generatedPrivacyAssetsDir)
 }
 
