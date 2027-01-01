@@ -122,7 +122,7 @@ A trader acts for purposes relating to a trade, business, craft, or profession. 
 
 ## Privacy policy and Data safety
 
-See `data-safety.md`. Privacy policy URL: https://github.com/MudassarMemon/fieldpunch/blob/main/PRIVACY.md. [User Data policy](https://support.google.com/googleplay/android-developer/answer/10144311?hl=en).
+See `data-safety.md`. Privacy policy URL: https://github.com/MudassarMemon/fieldpunch-android/blob/main/PRIVACY.md. [User Data policy](https://support.google.com/googleplay/android-developer/answer/10144311?hl=en).
 
 ## Other Developer Program Policies to review
 

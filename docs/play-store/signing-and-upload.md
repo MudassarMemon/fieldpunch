@@ -4,7 +4,7 @@ Use **zsh**, the default Terminal shell on current Macs. Create the key yourself
 
 ## 1. Check the project and version
 
-Open the local folder that is linked to https://github.com/MudassarMemon/fieldpunch. You previously referred to `~/Documents/GitHub/fieldpunch`, and earlier changes were also delivered to `~/Documents/GitHub/fieldpunch-android`.
+Open the local folder that is linked to https://github.com/MudassarMemon/fieldpunch-android. You previously referred to `~/Documents/GitHub/fieldpunch`, and earlier changes were also delivered to `~/Documents/GitHub/fieldpunch-android`.
 
 ```bash
 cd ~/Documents/GitHub/fieldpunch   # or ~/Documents/GitHub/fieldpunch-android

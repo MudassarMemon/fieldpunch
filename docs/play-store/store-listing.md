@@ -61,8 +61,8 @@ FieldPunch has no cloud sync or backup. Export any reports you want to keep. Uni
 
 FieldPunch is free to use, with no in-app purchases.
 
-Privacy policy: https://github.com/MudassarMemon/fieldpunch/blob/main/PRIVACY.md
-Support: https://github.com/MudassarMemon/fieldpunch/issues
+Privacy policy: https://github.com/MudassarMemon/fieldpunch-android/blob/main/PRIVACY.md
+Support: https://github.com/MudassarMemon/fieldpunch-android/issues
 ```
 
 ## App and category settings
@@ -74,9 +74,9 @@ Support: https://github.com/MudassarMemon/fieldpunch/issues
 | Default language | English (United States), en-US |
 | Price | Free, no in-app purchases |
 | Category | **Productivity** (recommended) |
-| Privacy policy | https://github.com/MudassarMemon/fieldpunch/blob/main/PRIVACY.md |
+| Privacy policy | https://github.com/MudassarMemon/fieldpunch-android/blob/main/PRIVACY.md |
 | Support email | Enter your own public support email in Play Console. GitHub Issues cannot replace this required email. |
-| Website (optional) | https://github.com/MudassarMemon/fieldpunch |
+| Website (optional) | https://github.com/MudassarMemon/fieldpunch-android |
 
 ### Why Productivity instead of Business
 

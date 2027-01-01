@@ -8,7 +8,7 @@ Complete the form in **Monitor and improve > Policy and programs > App content >
 
 ## Privacy policy
 
-Enter: https://github.com/MudassarMemon/fieldpunch/blob/main/PRIVACY.md
+Enter: https://github.com/MudassarMemon/fieldpunch-android/blob/main/PRIVACY.md
 
 This URL returned a 404 when checked on January 1, 2027. That is expected if the file hasn't been pushed yet, but it must open publicly before you submit it.
 

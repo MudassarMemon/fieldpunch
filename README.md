@@ -54,7 +54,7 @@ The first page and later pages of an exported punch list PDF report.
 **Prerequisites:** JDK 21 and the Android SDK (platform 37). Android Studio is optional.
 
 ```bash
-git clone https://github.com/MudassarMemon/fieldpunch.git
+git clone https://github.com/MudassarMemon/fieldpunch-android.git
 cd fieldpunch
 ./gradlew testDebugUnitTest assembleDebug assembleRelease bundleRelease
 ```
